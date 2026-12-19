@@ -62,11 +62,13 @@ it.runIf(process.env.TEST_LOCAL_CONVERSIONS === '1')('sends internal notificatio
     await db.from('automations').insert({ ...owner, id: automationId, name: 'Test', trigger_type: 'meta_lead_submitted', is_active: true }).throwOnError()
     await db.from('automation_steps').insert([
       { automation_id: automationId, step_type: 'send_template', step_config: config, position: 0 },
-      { automation_id: automationId, step_type: 'create_deal', step_config: { pipeline_id: pipelineId, stage_id: stageId, title: 'Lead' }, position: 1 },
+      { automation_id: automationId, step_type: 'create_deal', step_config: { pipeline_id: pipelineId, stage_id: stageId }, position: 1 },
       { automation_id: automationId, step_type: 'send_template', step_config: { template_name: 'test_deal', language: 'en_US', mappings: { 'body:1': { source: 'deal:stage' } } }, position: 2 },
       { automation_id: automationId, step_type: 'wait', step_config: { amount: 1, unit: 'minutes' }, position: 3 },
     ]).throwOnError()
     await runAutomationsForTrigger({ accountId: owner.account_id, contactId, triggerType: 'meta_lead_submitted', context: { source } })
+    const { data: deal } = await db.from('deals').select('title,value,pipeline_id,stage_id').eq('account_id', owner.account_id).eq('contact_id', contactId).single().throwOnError()
+    expect(deal).toEqual({ title: 'Original lead', value: 0, pipeline_id: pipelineId, stage_id: stageId })
     expect(requests).toHaveLength(2)
     expect(requests[0]).toMatchObject({ to: '12025550199', template: { name: 'test_notification', components: [
       { type: 'body', parameters: [{ type: 'text', text: 'Original lead' }, { type: 'text', text: 'First answer' }] },
@@ -84,6 +86,20 @@ it.runIf(process.env.TEST_LOCAL_CONVERSIONS === '1')('sends internal notificatio
     const { data: leadConversation } = await db.from('conversations').select('id').eq('account_id', owner.account_id).eq('contact_id', contactId).single().throwOnError()
     const { data: leadMessage } = await db.from('messages').select('conversation_id').eq('message_id', 'mock-wa-2').single().throwOnError()
     expect(leadMessage.conversation_id).toBe(leadConversation.id)
+    // The optional-title action also handles unnamed contacts and existing custom titles.
+    const unnamedId = crypto.randomUUID(), dealAutomationId = crypto.randomUUID()
+    await db.from('contacts').insert({ ...owner, id: unnamedId, phone: '+12025550197' }).throwOnError()
+    await db.from('automations').insert({ ...owner, id: dealAutomationId, name: 'Optional deal details', trigger_type: 'new_contact_created', is_active: true }).throwOnError()
+    await db.from('automation_steps').insert([
+      { automation_id: dealAutomationId, step_type: 'create_deal', step_config: { pipeline_id: pipelineId, stage_id: stageId, title: '  ' }, position: 0 },
+      { automation_id: dealAutomationId, step_type: 'create_deal', step_config: { pipeline_id: pipelineId, stage_id: stageId, title: 'Consultation', value: 250 }, position: 1 },
+    ]).throwOnError()
+    await runAutomationsForTrigger({ accountId: owner.account_id, contactId: unnamedId, triggerType: 'new_contact_created', context: {} })
+    const { data: unnamedDeals } = await db.from('deals').select('title,value').eq('account_id', owner.account_id).eq('contact_id', unnamedId).order('title').throwOnError()
+    expect(unnamedDeals).toHaveLength(2)
+    expect(unnamedDeals).toEqual(expect.arrayContaining([{ title: '+12025550197', value: 0 }, { title: 'Consultation', value: 250 }]))
+    expect(requests).toHaveLength(2)
+
   } finally {
     for (const id of accounts) await db.from('accounts').delete().eq('id', id).throwOnError()
     for (const id of users) await db.auth.admin.deleteUser(id)

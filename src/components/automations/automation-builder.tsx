@@ -230,7 +230,7 @@ function blankConfig(type: AddableStep): Record<string, unknown> {
     case "update_deal":
       return { pipeline_id: "", stage_id: "" }
     case "create_deal":
-      return { pipeline_id: "", stage_id: "", title: "", value: 0 }
+      return { pipeline_id: "", stage_id: "" }
     case "wait":
       return { amount: 1, unit: "hours" }
     case "condition":
@@ -1782,18 +1782,24 @@ function StepEditor({
             onChange={(patch) => set(patch)}
             t={t}
           />
-          <FieldBlock label={t("config.titleLabel")}>
+          <FieldBlock label={t("config.dealTitleOptional")}>
             <Input
+              aria-label={t("config.dealTitleOptional")}
+              placeholder={t("config.dealTitleDefault")}
               value={(cfg.title as string) ?? ""}
               onChange={(e) => set({ title: e.target.value })}
               className="bg-muted text-foreground"
             />
           </FieldBlock>
-          <FieldBlock label={t("config.valueLabel")}>
+          <FieldBlock label={t("config.dealValueOptional")}>
             <Input
               type="number"
-              value={(cfg.value as number) ?? 0}
-              onChange={(e) => set({ value: Number(e.target.value) })}
+              min={0}
+              step="0.01"
+              aria-label={t("config.dealValueOptional")}
+              placeholder="0"
+              value={(cfg.value as number) ?? ""}
+              onChange={(e) => set({ value: e.target.value === "" ? undefined : Number(e.target.value) })}
               className="bg-muted text-foreground"
             />
           </FieldBlock>

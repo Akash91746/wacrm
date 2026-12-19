@@ -128,8 +128,12 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       if (!nonEmpty(c.stage_id)) {
         issues.push({ path: `${path}.stage_id`, message: t('stageRequired') })
       }
-      if (!nonEmpty(c.title)) {
-        issues.push({ path: `${path}.title`, message: t('titleRequired') })
+      if (c.title !== undefined && c.title !== null && typeof c.title !== 'string') {
+        issues.push({ path: `${path}.title`, message: t('dealTitleInvalid') })
+      }
+      if (c.value !== undefined && c.value !== null &&
+          (typeof c.value !== 'number' || !Number.isFinite(c.value) || c.value < 0)) {
+        issues.push({ path: `${path}.value`, message: t('dealValueInvalid') })
       }
       break
     case 'wait':

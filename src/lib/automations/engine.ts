@@ -1011,7 +1011,17 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       const create = step.step_type === 'create_deal'
       const cfg = step.step_config as Record<string, unknown>
       const changes: Record<string, unknown> = { pipeline_id: cfg.pipeline_id }
-      if (create) changes.title = interpolate(String(cfg.title ?? ''), args)
+      if (create) {
+        let title = interpolate(String(cfg.title ?? ''), args).trim()
+        if (!title && args.contactId) {
+          const { data: contact } = await db.from('contacts').select('name, phone')
+            .eq('account_id', args.automation.account_id)
+            .eq('id', args.contactId)
+            .single().throwOnError()
+          title = contact.name?.trim() || contact.phone?.trim() || ''
+        }
+        changes.title = title || tErr('defaultDealTitle')
+      }
       if (cfg.stage_id) changes.stage_id = cfg.stage_id
       if (!create && cfg.status) changes.status = cfg.status
       if (typeof cfg.value === 'number') changes.value = cfg.value

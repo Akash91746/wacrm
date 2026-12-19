@@ -116,8 +116,15 @@ describe("validateStepsForActivation", () => {
     expect(issues.map((i) => i.path).sort()).toEqual([
       "steps[0].pipeline_id",
       "steps[0].stage_id",
-      "steps[0].title",
     ]);
+  });
+
+  it("allows a pipeline entry with only a pipeline and stage, or optional title and value", () => {
+    const destination = { pipeline_id: "pipeline", stage_id: "stage" };
+    for (const config of [destination, { ...destination, title: "", value: 0 }, { ...destination, title: "Custom", value: 100 }]) {
+      expect(validateStepsForActivation([{ step_type: "create_deal", step_config: config }])).toEqual([]);
+    }
+    expect(validateStepsForActivation([{ step_type: "create_deal", step_config: { ...destination, value: -1 } }]).map(issue => issue.path)).toEqual(["steps[0].value"]);
   });
 
   it("validates send_buttons / send_list interactive payloads", () => {

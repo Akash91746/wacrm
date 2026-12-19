@@ -608,7 +608,8 @@ export interface UpdateContactFieldStepConfig {
 export interface CreateDealStepConfig {
   pipeline_id: string;
   stage_id: string;
-  title: string;
+  /** Defaults to the contact name when empty. */
+  title?: string;
   value?: number;
 }
 
