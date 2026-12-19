@@ -22,6 +22,7 @@
 // this page after email verification.
 // ============================================================
 
+import { BrandLogo } from "@/components/layout/brand-logo";
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -33,7 +34,6 @@ import {
   Loader2,
   MailX,
   ShieldCheck,
-  UsersRound,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -226,6 +226,7 @@ export default function JoinPage() {
     return (
       <Card className="w-full max-w-md border-border bg-card">
         <CardHeader className="items-center text-center">
+          <BrandLogo className="mb-2 w-36" />
           <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/10">
             <MailX className="h-6 w-6 text-red-400" />
           </div>
@@ -286,9 +287,7 @@ export default function JoinPage() {
   // ----- Peek OK -----
   const inviteHeader = (
     <CardHeader className="items-center text-center">
-      <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
-        <UsersRound className="h-6 w-6 text-primary" />
-      </div>
+      <BrandLogo className="mb-2 w-44" />
       <CardTitle className="text-xl text-foreground">
         {t.rich('invitedTo', {
           name: peek.account_name,
