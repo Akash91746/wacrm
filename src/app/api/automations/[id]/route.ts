@@ -1,3 +1,4 @@
+import { validateMappedTemplates } from '@/lib/automations/template-mapping-server'
 import { NextResponse } from 'next/server'
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
@@ -122,6 +123,7 @@ export async function PATCH(
     const issues = [
       ...validateTriggerForActivation(mergedTriggerType, mergedTriggerConfig),
       ...validateStepsForActivation(mergedSteps),
+      ...await validateMappedTemplates(admin, accountId, mergedSteps),
     ]
     if (issues.length > 0) {
       return NextResponse.json(

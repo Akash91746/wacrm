@@ -1,3 +1,6 @@
+import { approvedTemplate, mappedTemplateParams } from './template-mapping-server'
+import { findOrCreateConversationRow, resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation'
+import { parseInternationalPhone } from '@/lib/whatsapp/phone-utils'
 import { replyEvaluator } from './reply-condition'
 import { readableContactFields } from './condition-options'
 import { validateStepsForActivation } from './validate'
@@ -41,6 +44,8 @@ const tErr = getT('LibErrors.engine')
 export interface AutomationContext {
   /** Internal run state, persisted through waits and reset for each new run. */
   workflow_sent_ids?: string[]
+  /** Most recent deal written by this run, for template mappings. */
+  template_deal_id?: string
   /** Content type of the inbound that resumed an interactive wait. */
   captured_reply?: string
   source?: Outcome
@@ -469,7 +474,7 @@ async function executeAutomation(automation: Automation, input: DispatchInput) {
   await executeStepsFrom({
     automation,
     contactId: input.contactId ?? null,
-    context: { ...input.context, workflow_sent_ids: undefined },
+    context: { ...input.context, workflow_sent_ids: undefined, template_deal_id: undefined },
     parentStepId: null,
     branch: null,
     startPosition: 0,
@@ -824,7 +829,22 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       const cfg = step.step_config as SendTemplateStepConfig
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'send_template' }))
       if (!cfg.template_name) throw new Error(tErr('needsTemplateName'))
-      const conversationId = await resolveConversationId(args)
+      const internal = cfg.recipient_mode === 'internal'
+      const mapped = cfg.mappings !== undefined || internal
+      const template = mapped ? await approvedTemplate(db, args.automation.account_id, cfg) : undefined
+      const messageParams = template
+        ? await mappedTemplateParams(db, args.automation.account_id, args.contactId, args.context, template, cfg)
+        : undefined
+      const exactPhone = internal ? parseInternationalPhone(cfg.recipient_phone) : null
+      if (internal && !exactPhone) throw new Error('Enter an international recipient phone number.')
+      // A newly imported Instant Form contact may not have an inbox conversation yet.
+      // The mapped contact lookup above verifies account ownership before creation.
+      const recipient = internal
+        ? await resolveConversationByPhone(db, args.automation.account_id, cfg.recipient_phone ?? '')
+        : { contactId: args.contactId, conversationId: template
+          ? (await findOrCreateConversationRow(db, args.automation.account_id, args.contactId, args.automation.user_id)).id
+          : await resolveConversationId(args) }
+      if (internal && recipient.contactId === args.contactId) throw new Error('Notification recipient must differ from the workflow contact.')
       // Meta templates use positional {{1}}, {{2}}, … placeholders, so
       // we MUST emit params in strict numeric order. Lexicographic sort
       // of "1", "2", …, "10" yields "1", "10", "2", … which silently
@@ -846,13 +866,15 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
         userId: args.automation.user_id,
-        conversationId,
-        contactId: args.contactId,
+        conversationId: recipient.conversationId,
+        contactId: recipient.contactId,
         templateName: cfg.template_name,
         language: cfg.language,
         params,
+        ...(messageParams ? { messageParams, template } : {}),
+        ...(exactPhone ? { exactPhone } : {}),
       })
-      ;(args.context.workflow_sent_ids ??= []).push(whatsapp_message_id)
+      if (!internal) (args.context.workflow_sent_ids ??= []).push(whatsapp_message_id)
       return `template sent via Meta (${whatsapp_message_id})`
     }
 
@@ -1001,6 +1023,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         chain: [...new Set([...(args.context.trace ?? []), args.automation.id])],
       })
       if (error || !data) throw Error(create ? 'Check the deal pipeline and stage' : 'Select a valid pipeline with one matching open deal or use a deal trigger')
+      args.context.template_deal_id = String(data)
       return (create ? 'Created deal ' : 'Updated deal ') + data
     }
     case 'send_webhook': {

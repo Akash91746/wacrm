@@ -1,3 +1,4 @@
+import { validateMappedTemplates } from '@/lib/automations/template-mapping-server'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
         (effectiveSteps ?? []) as unknown as { step_type: string; step_config: Record<string, unknown> }[],
       ),
     ]
+    issues.push(...await validateMappedTemplates(supabaseAdmin(), accountId, (effectiveSteps ?? []) as unknown as { step_type: string; step_config: Record<string, unknown> }[]))
     if (issues.length > 0) {
       return NextResponse.json(
         { error: t('automations.invalidActivateConfig'), issues },

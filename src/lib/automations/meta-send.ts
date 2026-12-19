@@ -1,3 +1,6 @@
+import type { MessageTemplate } from '@/types'
+import { normalizePhone } from '@/lib/whatsapp/phone-utils'
+import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder'
 import { sendTextMessage, sendTemplateMessage } from '@/lib/whatsapp/meta-api'
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import {
@@ -53,6 +56,9 @@ interface SendTemplateArgs {
   templateName: string
   language?: string
   params?: string[]
+  messageParams?: SendTimeParams
+  template?: MessageTemplate
+  exactPhone?: string
 }
 
 export async function engineSendText(args: SendTextArgs): Promise<{ whatsapp_message_id: string }> {
@@ -132,7 +138,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   // out, we just can't reconstruct the text the customer saw.
   const templateRow =
     input.kind === 'template'
-      ? (
+      ? input.template ?? (
           await resolveTemplateRow(
             db,
             input.accountId,
@@ -153,6 +159,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
         language: input.language,
         template: templateRow ?? undefined,
         params: input.params,
+        messageParams: input.messageParams,
       })
       return r.messageId
     }
@@ -165,7 +172,11 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     return r.messageId
   }
 
-  const waMessageId = await sendWithPhoneVariants(db, recipient, attempt)
+  const exactPhone = input.kind === 'template' ? input.exactPhone : undefined
+  if (exactPhone && normalizePhone(recipient.contact.phone ?? '') !== exactPhone) {
+    throw new Error('Notification recipient number does not match the resolved contact.')
+  }
+  const waMessageId = exactPhone ? await attempt(exactPhone) : await sendWithPhoneVariants(db, recipient, attempt)
 
   const content_type = input.kind === 'template' ? 'template' : 'text'
   // Templates persist the substituted body, same as the manual and
@@ -174,7 +185,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   const content_text =
     input.kind === 'text'
       ? input.text
-      : templateContentText(templateRow, input.params ?? [])
+      : templateContentText(templateRow, input.messageParams?.body ?? input.params ?? [])
   const template_name = input.kind === 'template' ? input.templateName : null
 
   await persistBotMessage(db, {
@@ -183,7 +194,7 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
     row: {
       content_type,
       content_text,
-      media_url: templateHeaderMediaUrl(templateRow),
+      media_url: templateHeaderMediaUrl(templateRow, input.kind === 'template' ? input.messageParams : undefined),
       template_name,
       message_id: waMessageId,
       status: 'sent',

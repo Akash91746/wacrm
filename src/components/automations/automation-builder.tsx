@@ -1,5 +1,7 @@
 "use client"
 
+import { contactFields as templateContactFields, dealFields as templateDealFields, templateParameters, type TemplateMapping, type TemplateMappings } from "@/lib/automations/template-mapping"
+
 import {
   createContext,
   useContext,
@@ -121,10 +123,13 @@ interface StepMeta {
   border: string
 }
 
-const STEP_META: Record<AutomationStepType, StepMeta> = {
+type AddableStep = AutomationStepType | "send_notification"
+
+const STEP_META: Record<AddableStep, StepMeta> = {
   send_message: { label: "send_message", icon: MessageSquare, border: "border-l-primary" },
   send_buttons: { label: "send_buttons", icon: MousePointerClick, border: "border-l-primary" },
   send_list: { label: "send_list", icon: List, border: "border-l-primary" },
+  send_notification: { label: "send_notification", icon: MessageSquare, border: "border-l-primary" },
   send_template: { label: "send_template", icon: FileText, border: "border-l-primary" },
   add_tag: { label: "add_tag", icon: Tag, border: "border-l-primary" },
   remove_tag: { label: "remove_tag", icon: TagIcon, border: "border-l-primary" },
@@ -139,11 +144,12 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
   close_conversation: { label: "close_conversation", icon: CircleSlash, border: "border-l-primary" },
 }
 
-const ADDABLE_STEPS: AutomationStepType[] = [
+const ADDABLE_STEPS: AddableStep[] = [
   "send_message",
   "send_buttons",
   "send_list",
   "send_template",
+  "send_notification",
   "add_tag",
   "remove_tag",
   "assign_conversation",
@@ -200,7 +206,7 @@ function asInteractive(cfg: Record<string, unknown>): InteractiveMessagePayload 
   return cfg as unknown as InteractiveMessagePayload
 }
 
-function blankConfig(type: AutomationStepType): Record<string, unknown> {
+function blankConfig(type: AddableStep): Record<string, unknown> {
   switch (type) {
     case "send_message":
       return { text: "" }
@@ -208,8 +214,10 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
       return toStepConfig(blankButtonsPayload())
     case "send_list":
       return toStepConfig(blankListPayload())
+    case "send_notification":
+      return { template_name: "", language: "en_US", recipient_mode: "internal", recipient_phone: "", mappings: {} }
     case "send_template":
-      return { template_name: "", language: "en_US" }
+      return { template_name: "", language: "en_US", mappings: {} }
     case "add_tag":
     case "remove_tag":
       return { tag_id: "" }
@@ -253,6 +261,7 @@ interface AutomationResources {
   customFields: CustomField[]
   pipelines: PipelineOption[]
   stages: PipelineStageOption[]
+  metaForms: {form_id: string; name: string; questions: {key: string; label: string}[]}[]
 }
 
 interface PipelineOption {
@@ -274,6 +283,7 @@ const ResourcesContext = createContext<AutomationResources>({
   customFields: [],
   pipelines: [],
   stages: [],
+  metaForms: [],
 })
 
 function useResources(): AutomationResources {
@@ -287,6 +297,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
   const [customFields, setCustomFields] = useState<CustomField[]>([])
   const [pipelines, setPipelines] = useState<PipelineOption[]>([])
   const [stages, setStages] = useState<PipelineStageOption[]>([])
+  const [metaForms, setMetaForms] = useState<AutomationResources["metaForms"]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -320,6 +331,11 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
       setStages((stagesRes.data as PipelineStageOption[] | null) ?? [])
     })()
 
+    void fetch("/api/meta-leads?view=forms", { cache: "no-store" })
+      .then(response => response.ok ? response.json() : [])
+      .then(forms => { if (!cancelled && Array.isArray(forms)) setMetaForms(forms) })
+      .catch(() => {})
+
     // Members go through the API so we inherit its email-visibility
     // rules (agents/viewers don't see emails). Unreachable on older
     // deployments → pickers fall back to a raw agent-id input.
@@ -341,7 +357,7 @@ function ResourcesProvider({ children }: { children: ReactNode }) {
 
   return (
     <ResourcesContext.Provider
-      value={{ tags, members, templates, customFields, pipelines, stages }}
+      value={{ tags, members, templates, customFields, pipelines, stages, metaForms }}
     >
       {children}
     </ResourcesContext.Provider>
@@ -590,15 +606,25 @@ function DealPipelineFields({
 function SendTemplateFields({
   templateName,
   language,
+  config,
   onChange,
   t,
 }: {
+  config: Record<string, unknown>
   templateName: string
   language: string
-  onChange: (patch: { template_name: string; language: string }) => void
+  onChange: (patch: Record<string, unknown>) => void
   t: ReturnType<typeof useTranslations>
 }) {
-  const { templates } = useResources()
+  const { templates, customFields, metaForms } = useResources()
+  const selected = templates.find(item => item.name === templateName && (item.language ?? "en_US") === language)
+  const mappings = (config.mappings ?? {}) as TemplateMappings
+  const legacy = (config.variables ?? {}) as Record<string, string>
+  const getMapping = (key: string): TemplateMapping => mappings[key] ?? (legacy[key.slice(5)] !== undefined && key.startsWith("body:") ? {source: "static", value: legacy[key.slice(5)]} : {source: ""})
+  const updateMapping = (key: string, mapping: TemplateMapping) => {
+    const next = Object.fromEntries((selected ? templateParameters(selected) : []).map(field => [field.key, getMapping(field.key)]))
+    onChange({ mappings: { ...next, [key]: mapping } })
+  }
 
   if (templates.length === 0) {
     return (
@@ -634,12 +660,13 @@ function SendTemplateFields({
   )
 
   return (
+    <>
     <FieldBlock label={t("templates.templateLabel")}>
       <select
         value={current}
         onChange={(e) => {
           const [name, lang] = e.target.value.split("::")
-          onChange({ template_name: name ?? "", language: lang ?? "" })
+          onChange({ template_name: name ?? "", language: lang ?? "", mappings: {}, variables: {} })
         }}
         className={SELECT_CLASS}
       >
@@ -659,6 +686,39 @@ function SendTemplateFields({
         )}
       </select>
     </FieldBlock>
+    {selected && <>
+      <div className="mb-3 whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-3 text-xs">{selected.body_text}</div>
+      {templateParameters(selected).map(field => {
+        const mapping = getMapping(field.key)
+        return <fieldset key={field.key} className="mb-3 min-w-0 space-y-2 rounded-md border p-2">
+          <legend className="px-1 text-xs font-medium">{field.label}</legend>
+          <select aria-label={field.label + " " + t("templates.source")} className={SELECT_CLASS} value={mapping.source}
+            onChange={e => updateMapping(field.key, { source: e.target.value, fallback: mapping.fallback })}>
+            <option value="">{t("templates.source")}</option>
+            <option value="static">{t("templates.static")}</option>
+            {templateContactFields.map(key => <option key={key} value={"contact:" + key}>{t("templates.contact")} · {t("templates.fields." + key)}</option>)}
+            {customFields.map(key => <option key={key.id} value={"custom:" + key.id}>{t("templates.custom")} · {key.field_name}</option>)}
+            <option value="form">{t("templates.form")}</option>
+            {templateDealFields.map(key => <option key={key} value={"deal:" + key}>{t("templates.deal")} · {t("templates.fields." + key)}</option>)}
+            <option value="variable">{t("templates.variable")}</option>
+            <option value="message">{t("templates.message")}</option>
+          </select>
+          {mapping.source === "form" && metaForms.length > 0 && <select aria-label={t("templates.formKey")} className={SELECT_CLASS} value={mapping.value ?? ""}
+            onChange={e => updateMapping(field.key, {...mapping, value: e.target.value})}>
+            <option value="">{t("templates.formKey")}</option>
+            {mapping.value && !metaForms.some(form => form.questions?.some(q => form.form_id + ":" + q.key === mapping.value)) && <option value={mapping.value}>{mapping.value}</option>}
+            {metaForms.map(form => <optgroup key={form.form_id} label={form.name}>{form.questions?.map(q => <option key={q.key} value={form.form_id + ":" + q.key}>{q.label || q.key}</option>)}</optgroup>)}
+          </select>}
+          {(["static", "variable"].includes(mapping.source) || (mapping.source === "form" && metaForms.length === 0)) && <Input
+            aria-label={field.label + " " + t("templates.value")}
+            placeholder={t("templates." + (mapping.source === "form" ? "formKey" : mapping.source === "variable" ? "variableKey" : "value"))}
+            value={mapping.value ?? ""} onChange={e => updateMapping(field.key, {...mapping, value: e.target.value})} />}
+          {mapping.source && mapping.source !== "static" && <Input aria-label={field.label + " " + t("templates.fallback")} placeholder={t("templates.fallback")}
+            value={mapping.fallback ?? ""} onChange={e => updateMapping(field.key, {...mapping, fallback: e.target.value})} />}
+        </fieldset>
+      })}
+    </>}
+    </>
   )
 }
 
@@ -684,11 +744,11 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
     setState((s) => ({ ...s, steps: mapAtPath(s.steps, path, updater) }))
   }
 
-  function addStepAt(parent: ParentScope, index: number, type: AutomationStepType) {
+  function addStepAt(parent: ParentScope, index: number, type: AddableStep) {
     const node: BuilderStep = {
       cid: cid(),
       id: newStepId(),
-      step_type: type,
+      step_type: type === "send_notification" ? "send_template" : type,
       step_config: blankConfig(type),
       branches: type === "condition" ? { yes: [], no: [] } : undefined,
     }
@@ -1186,7 +1246,7 @@ interface StepListProps {
   expandedId: string | null
   setExpandedId: (id: string | null) => void
   updateStep: (path: StepPath, updater: (s: BuilderStep) => BuilderStep) => void
-  addStepAt: (parent: ParentScope, index: number, type: AutomationStepType) => void
+  addStepAt: (parent: ParentScope, index: number, type: AddableStep) => void
   deleteStepAt: (path: StepPath) => void
   moveStepAt: (path: StepPath, direction: -1 | 1) => void
 }
@@ -1229,7 +1289,7 @@ function StepRenderer({
   const t = useTranslations("Automations.builder")
   const resources = useResources()
   const path = childPath(basePath, scope, index)
-  const meta = STEP_META[step.step_type]
+  const meta = STEP_META[step.step_type === "send_template" && step.step_config.recipient_mode === "internal" ? "send_notification" : step.step_type]
   const Icon = meta.icon
   const expanded = props.expandedId === step.cid
   const isCondition = step.step_type === "condition"
@@ -1393,7 +1453,7 @@ function BranchColumn({
   )
 }
 
-function AddButton({ onPick }: { onPick: (t: AutomationStepType) => void }) {
+function AddButton({ onPick }: { onPick: (t: AddableStep) => void }) {
   const t = useTranslations("Automations.builder")
   return (
     <div className="relative flex flex-col items-center">
@@ -1620,12 +1680,20 @@ function StepEditor({
       )
     case "send_template":
       return (
+        <>
+        {cfg.recipient_mode === "internal" && <FieldBlock label={t("templates.recipient")}>
+          <Input type="tel" value={String(cfg.recipient_phone ?? "")} placeholder="+919876543210"
+            onChange={e => set({ recipient_phone: e.target.value })} />
+          <p className="mt-1 text-xs text-muted-foreground">{t("templates.recipientHint")}</p>
+        </FieldBlock>}
         <SendTemplateFields
+          config={cfg}
           templateName={(cfg.template_name as string) ?? ""}
           language={(cfg.language as string) ?? ""}
           onChange={(patch) => set(patch)}
           t={t}
         />
+        </>
       )
     case "add_tag":
     case "remove_tag":

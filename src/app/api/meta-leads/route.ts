@@ -105,7 +105,7 @@ export async function GET(request: Request) {
       const { accountId } = await requireRole('agent');
       const { data } = await supabaseAdmin()
         .from('meta_forms')
-        .select('form_id,name,meta_pages(name)')
+        .select('form_id,name,questions,meta_pages(name)')
         .eq('account_id', accountId)
         .eq('enabled', true)
         .throwOnError();

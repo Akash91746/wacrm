@@ -578,6 +578,9 @@ export interface SendTemplateStepConfig {
   template_name: string;
   language?: string;
   variables?: Record<string, string>;
+  mappings?: import("@/lib/automations/template-mapping").TemplateMappings;
+  recipient_mode?: "internal";
+  recipient_phone?: string;
 }
 
 export interface TagStepConfig {
