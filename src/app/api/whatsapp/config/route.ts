@@ -1,3 +1,4 @@
+import { signupSession } from '@/lib/whatsapp/embedded-signup'
 import { NextResponse } from 'next/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import {
@@ -231,7 +232,25 @@ export async function POST(request: Request) {
     if (!limit.success) return rateLimitResponse(limit)
 
     const body = await request.json()
-    const { phone_number_id, waba_id, access_token, verify_token, pin } = body
+    const signup = body.signup_state !== undefined ? await signupSession(accountId, userId) : null
+    const credentials = signup?.read(body.signup_state)?.credentials
+    if (signup && (!credentials || request.headers.get('x-wa-signup') !== '1')) {
+      return NextResponse.json({ error: 'Connection expired. Start again.' }, { status: 403 })
+    }
+    let callback
+    if (signup && process.env.META_SIGNUP_OVERRIDE_WEBHOOK === 'true') {
+      const url = new URL('/api/whatsapp/webhook', process.env.NEXT_PUBLIC_SITE_URL)
+      if (url.protocol !== 'https:' || !process.env.META_SIGNUP_VERIFY_TOKEN) {
+        return NextResponse.json({ error: 'Check webhook configuration.' }, { status: 503 })
+      }
+      callback = { url: url.href, verifyToken: process.env.META_SIGNUP_VERIFY_TOKEN }
+    }
+    const { phone_number_id, waba_id, access_token } = credentials ?? body
+    const verify_token = credentials ? undefined : body.verify_token
+    const pin = credentials && !credentials.needsPin ? undefined : body.pin
+    if (credentials?.needsPin && !pin) {
+      return NextResponse.json({ error: t('whatsappConfig.pinDigits') }, { status: 400 })
+    }
 
     if (!access_token || !phone_number_id) {
       return NextResponse.json(
@@ -395,7 +414,8 @@ export async function POST(request: Request) {
     // when the same number is already registered and no PIN was
     // supplied — re-registering an already-active number with a
     // stale PIN would actually fail and undo the active subscription.
-    let registeredAt: string | null = sameNumber ? existing.registered_at : null
+    const alreadyActive = credentials && !credentials.needsPin
+    let registeredAt: string | null = alreadyActive ? new Date().toISOString() : sameNumber ? existing.registered_at : null
     let registrationError: string | null = null
     let registrationMeta: ReturnType<typeof metaErrorPayload> | null = null
     // True when registration was deliberately skipped because no PIN
@@ -404,7 +424,7 @@ export async function POST(request: Request) {
     let registrationSkipped = false
 
     const needsRegistration = !sameNumber || (typeof pin === 'string' && pin.length > 0)
-    if (needsRegistration) {
+    if (needsRegistration && !alreadyActive) {
       if (!pin) {
         // No PIN provided. Meta TEST numbers (Developer Console) are
         // pre-registered by Meta and expose no two-step verification
@@ -425,6 +445,7 @@ export async function POST(request: Request) {
           })
           registeredAt = new Date().toISOString()
         } catch (err) {
+          if (signup) return metaFailure(err, 'register', metaCtx)
           const explained = explainMetaError(err, 'register', metaCtx)
           registrationError = explained.summary
           registrationMeta = metaErrorPayload(explained)
@@ -452,6 +473,7 @@ export async function POST(request: Request) {
     if (waba_id) {
       try {
         await subscribeWabaToApp({
+          ...(callback && { callback }),
           wabaId: waba_id,
           accessToken: access_token,
         })
@@ -512,6 +534,7 @@ export async function POST(request: Request) {
       }
     }
 
+    signup?.clear()
     if (registrationError) {
       // Save succeeded but the number isn't actually live. Return
       // 200 with a structured error so the UI can show the specific

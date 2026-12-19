@@ -305,6 +305,7 @@ export async function registerPhoneNumber(
 }
 
 export interface SubscribeWabaToAppArgs {
+  callback?: { url: string; verifyToken: string }
   wabaId: string
   accessToken: string
 }
@@ -321,6 +322,13 @@ export async function subscribeWabaToApp(
   const response = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}` },
+    ...(args.callback && {
+      body: new URLSearchParams({
+        override_callback_uri: args.callback.url,
+        verify_token: args.callback.verifyToken,
+      }),
+      redirect: 'error' as const,
+    }),
   })
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)

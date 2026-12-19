@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { WhatsAppSignup } from './whatsapp-signup';
 import { toast } from 'sonner';
 import {
   Eye,
@@ -76,6 +77,7 @@ export function WhatsAppConfig() {
     canEditSettings,
   } = useAuth();
 
+  const [manual, setManual] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -545,7 +547,7 @@ export function WhatsAppConfig() {
         title={t("title")}
         description={t("description")}
       />
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className={manual ? "grid gap-6 lg:grid-cols-[1fr_380px]" : "max-w-2xl"}>
       {/* Main config form */}
       <div className="space-y-6">
         {/* Corrupted-token reset banner */}
@@ -739,6 +741,20 @@ export function WhatsAppConfig() {
           </Alert>
         )}
 
+        {canEditSettings && accountId && (
+          <WhatsAppSignup
+            key={accountId}
+            manual={manual}
+            toggleManual={() => setManual(!manual)}
+            connected={!!config}
+            onSaved={async () => {
+              setManual(false);
+              setSaveFailure(null);
+              await fetchConfig(accountId);
+            }}
+          />
+        )}
+        {manual && <>
         {/* API Credentials */}
         <Card>
           <CardHeader>
@@ -879,6 +895,7 @@ export function WhatsAppConfig() {
           </CardContent>
         </Card>
 
+        </>}
         {/* Attachment retention. Only meaningful once a number is
             connected, since it governs what the webhook does with
             inbound media. */}
@@ -918,7 +935,7 @@ export function WhatsAppConfig() {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap gap-3">
-          <Button
+          {manual && <Button
             onClick={handleSave}
             disabled={saving}
             className="bg-primary hover:bg-primary/90 text-primary-foreground"
@@ -931,8 +948,8 @@ export function WhatsAppConfig() {
             ) : (
               t('saveConfig')
             )}
-          </Button>
-          <Button
+          </Button>}
+          {config && <Button
             variant="outline"
             onClick={handleTestConnection}
             disabled={testing || !config}
@@ -949,7 +966,7 @@ export function WhatsAppConfig() {
                 {t('testConnection')}
               </>
             )}
-          </Button>
+          </Button>}
           {config && (
             <Button
               variant="outline"
@@ -974,7 +991,7 @@ export function WhatsAppConfig() {
       </div>
 
       {/* Setup Instructions Sidebar */}
-      <div>
+      {manual && <div>
         <Card>
           <CardHeader>
             <CardTitle className="text-foreground text-base">{t('setupInstructions')}</CardTitle>
@@ -1066,7 +1083,7 @@ export function WhatsAppConfig() {
             </div>
           </CardContent>
         </Card>
-      </div>
+      </div>}
     </div>
     </section>
   );

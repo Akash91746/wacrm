@@ -178,6 +178,11 @@ export async function GET(request: Request) {
       )
     }
 
+    const signupToken = process.env.META_SIGNUP_VERIFY_TOKEN
+    if (signupToken && verifyTokenMatches(signupToken, verifyToken)) {
+      return new Response(challenge)
+    }
+
     // Fetch all whatsapp configs to check verify tokens
     const { data: configs, error: configError } = await supabaseAdmin()
       .from('whatsapp_config')

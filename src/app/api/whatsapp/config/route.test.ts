@@ -112,6 +112,9 @@ vi.mock('@/lib/whatsapp/encryption', () => ({
   encrypt: vi.fn(() => 'enc-token'),
 }))
 
+const signup = vi.hoisted(() => ({ read: vi.fn(), clear: vi.fn() }))
+vi.mock('@/lib/whatsapp/embedded-signup', () => ({ signupSession: async () => signup }))
+
 const meta = vi.hoisted(() => ({
   verifyPhoneNumber: vi.fn(async () => ({ id: '111222333', display_phone_number: '+1 555 0100' })),
   listWabaPhoneNumbers: vi.fn(async () => [{ id: '111222333' }]),
@@ -223,6 +226,42 @@ describe('POST /api/whatsapp/config write path', () => {
     expect(configUpdates).toHaveLength(1)
     expect(userClientConfigWrites).toBe(0)
     expect(serviceRoleConfigScopes).toContainEqual(['account_id', 'acct-1'])
+  })
+})
+
+describe('embedded signup confirmation', () => {
+  const confirm = (pin?: string) => POST(new Request('http://localhost/api/whatsapp/config', {
+    method: 'POST',
+    headers: { 'x-wa-signup': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ signup_state: 'test', phone_number_id: '777', access_token: 'ignored', pin }),
+  }))
+  const credentials = {
+    phone_number_id: '111222333', waba_id: '444555666', access_token: 'verified', needsPin: false,
+  }
+
+  it('rejects expired setup before making calls', async () => {
+    signup.read.mockReturnValueOnce(null)
+    expect((await confirm()).status).toBe(403)
+    expect(metaCallCount()).toBe(0)
+  })
+
+  it('reconnects an active number using only the verified session', async () => {
+    storedConfig = STORED_CONFIG
+    signup.read.mockReturnValueOnce({ credentials })
+    expect((await confirm('123456')).status).toBe(200)
+    expect(meta.registerPhoneNumber).not.toHaveBeenCalled()
+    expect(meta.subscribeWabaToApp).toHaveBeenCalledWith({wabaId:'444555666', accessToken:'verified'})
+    expect(configUpdates[0]).toMatchObject({phone_number_id:'111222333', registered_at:expect.any(String)})
+    expect(signup.clear).toHaveBeenCalled()
+  })
+
+  it('requires a PIN for pending numbers and registers before saving', async () => {
+    signup.read.mockReturnValue({ credentials: {...credentials, needsPin:true} })
+    expect((await confirm()).status).toBe(400)
+    expect(configInserts).toHaveLength(0)
+    expect((await confirm('123456')).status).toBe(200)
+    expect(meta.registerPhoneNumber).toHaveBeenCalledOnce()
+    expect(configInserts).toHaveLength(1)
   })
 })
 
