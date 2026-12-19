@@ -30,6 +30,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'trigger_type required' }, { status: 400 })
   }
 
+  if (typeof body.trigger_type !== 'string' || body.trigger_type.startsWith('deal_') ||
+      body.trigger_type === 'meta_lead_submitted' || body.context?.source || body.context?.trace || body.context?.captured_reply) {
+    return NextResponse.json({ error: 'Reserved event' }, { status: 400 })
+  }
   await runAutomationsForTrigger({
     accountId,
     triggerType: body.trigger_type as AutomationTriggerType,

@@ -1215,6 +1215,8 @@
         "remove_tag": "Remove Tag",
         "assign_conversation": "Assign Conversation",
         "update_contact_field": "Update Contact Field",
+        "update_deal": "Move / Update Deal",
+        "send_meta_conversion": "Send Meta conversion",
         "create_deal": "Create Deal",
         "wait": "Wait",
         "condition": "Condition (If/Else)",
@@ -1237,6 +1239,26 @@
         "interactive_reply": {
           "label": "Button / List Reply",
           "hint": "Customer taps a button or list row whose id matches — chain menus across automations"
+        },
+        "deal_created": {
+          "label": "Deal created",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_stage_changed": {
+          "label": "Pipeline stage changed",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_won": {
+          "label": "Deal won",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_lost": {
+          "label": "Deal lost",
+          "hint": "Filter by pipeline and stage"
+        },
+        "meta_lead_submitted": {
+          "label": "Meta Lead Form Submitted",
+          "hint": "When a connected Instant Form receives a lead"
         },
         "new_contact_created": {
           "label": "New Contact Created",
@@ -1344,6 +1366,61 @@
           "minutes": "Minutes",
           "hours": "Hours",
           "days": "Days"
+        },
+        "moveDeal": {
+          "moveTo": "Move to stage",
+          "keepStage": "Keep current stage",
+          "options": "Additional options",
+          "status": "Deal status",
+          "keepStatus": "Keep current status",
+          "open": "Open",
+          "won": "Won",
+          "lost": "Lost",
+          "value": "Deal value",
+          "keepValue": "Keep current value",
+          "hint": "Uses the triggering deal or the contact’s only open deal in this pipeline."
+        },
+        "conditions": {
+          "deal": "Pipeline & stage",
+          "reply": "WhatsApp reply",
+          "add": "Add condition",
+          "remove": "Remove condition",
+          "all": "Match all conditions (AND)",
+          "any": "Match any condition (OR)",
+          "source": "Reply to",
+          "after_send": "Last send",
+          "latest": "Latest message",
+          "captured": "Wait response",
+          "exists": "Replied",
+          "missing": "No reply",
+          "contains": "Text contains",
+          "equals": "Text equals",
+          "starts_with": "Text starts with",
+          "excludes": "Text does not contain",
+          "choice": "Button or list ID",
+          "type": "Message type",
+          "timing": "Use a timed Wait before checking. Without a successful send, neither reply status matches.",
+          "captureHint": "Wait for reply resumes only on a response. On timeout the run expires.",
+          "historyHint": "Checks the most recent incoming message, including the one that started this run.",
+          "messageHint": "Contains text in the triggering message or the reply that resumed this run.",
+          "dealSource": "Deals to check",
+          "event": "Triggering deal at event time, otherwise current deals",
+          "current": "All current deals for this contact",
+          "rule": "Condition {number}",
+          "text": "Text",
+          "interactive": "Interactive",
+          "image": "Image",
+          "video": "Video",
+          "audio": "Audio",
+          "document": "Document",
+          "location": "Location",
+          "name": "Name",
+          "email": "Email",
+          "phone": "Phone",
+          "company": "Company",
+          "workflow": "This workflow",
+          "noReplyHint": "Add a Wait first. Checks for silence since this workflow’s first message.",
+          "workflowHint": "Latest reply since this workflow’s first message."
         },
         "subjectLabel": "Subject",
         "subjects": {
@@ -2008,6 +2085,7 @@
       "wabaNotSubscribed": "The WhatsApp Business Account is not subscribed to this app, so Meta will not deliver inbound webhooks. Re-enter the access token and save again to subscribe it."
     },
     "sections": {
+      "integrations": "Integrations",
       "overview": "Overview",
       "profile": "Your profile",
       "security": "Login & security",

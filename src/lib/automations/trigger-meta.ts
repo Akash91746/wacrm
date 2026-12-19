@@ -20,6 +20,11 @@ export const TRIGGER_META: Record<AutomationTriggerType, TriggerMeta> = {
   keyword_match: {
     pillClass: 'border-purple-500/30 bg-purple-500/10 text-purple-300',
   },
+  deal_created: { pillClass: 'border-primary/30 bg-primary/10 text-primary' },
+  deal_stage_changed: { pillClass: 'border-primary/30 bg-primary/10 text-primary' },
+  deal_won: { pillClass: 'border-primary/30 bg-primary/10 text-primary' },
+  deal_lost: { pillClass: 'border-primary/30 bg-primary/10 text-primary' },
+  meta_lead_submitted: { pillClass: 'border-blue-500/30 bg-blue-500/10 text-blue-300' },
   new_contact_created: {
     pillClass: 'border-primary/30 bg-primary/10 text-primary',
   },

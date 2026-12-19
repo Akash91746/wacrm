@@ -1,8 +1,11 @@
+import { deliverConversions } from '@/lib/automations/conversions'
+import { drainLeads } from '@/lib/meta-leads'
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/automations/admin-client'
 import {
   claimPendingExecution,
+  drainDealJobs,
   expireAwaitingReplies,
   requeueStalledExecutions,
   resumePendingExecution,
@@ -35,6 +38,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  // Return a failure to the scheduler if a queue cannot be drained.
+  const results = await Promise.allSettled([drainLeads(), drainDealJobs()])
+  await deliverConversions()
+  const failed = results.some(result => result.status === 'rejected')
   // Close out wait_for_reply runs whose 24h reply window lapsed. The
   // webhook already refuses to resume them; this just settles their
   // status and explains the outcome on the log.
@@ -51,7 +58,7 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued })
+  if (!due) return NextResponse.json({ error: "Could not load waits" }, { status: 500 })
 
   let processed = 0
   for (const row of due) {
@@ -75,5 +82,5 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed, expired, requeued })
+  return NextResponse.json({ processed, expired, requeued, failed }, { status: failed ? 500 : 200 })
 }

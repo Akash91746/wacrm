@@ -895,6 +895,7 @@ async function processMessage(
         accountId,
         contactId: contactRecord.id,
         context: {
+          content_type: contentType,
           message_text: inboundText,
           conversation_id: conversation.id,
           interactive_reply_id: interactiveReplyId ?? undefined,

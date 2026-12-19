@@ -485,6 +485,11 @@ export type AutomationTriggerType =
   | 'new_message_received'
   | 'first_inbound_message'
   | 'keyword_match'
+  | 'deal_created'
+  | 'deal_stage_changed'
+  | 'deal_won'
+  | 'deal_lost'
+  | 'meta_lead_submitted'
   | 'new_contact_created'
   | 'conversation_assigned'
   | 'tag_added'
@@ -502,6 +507,8 @@ export type AutomationStepType =
   | 'remove_tag'
   | 'assign_conversation'
   | 'update_contact_field'
+  | 'send_meta_conversion'
+  | 'update_deal'
   | 'create_deal'
   | 'wait'
   | 'condition'
@@ -608,6 +615,9 @@ export interface WaitStepConfig {
 }
 
 export type ConditionSubject =
+  | 'group'
+  | 'reply'
+  | 'deal'
   | 'contact_field'
   | 'tag_presence'
   | 'message_content'
@@ -615,10 +625,20 @@ export type ConditionSubject =
 
 export interface ConditionStepConfig {
   subject: ConditionSubject;
+  match?: 'all' | 'any';
+  rules?: ConditionStepConfig[];
+  scope?: 'workflow' | 'latest' | 'after_send' | 'captured';
+  operator?: 'exists' | 'missing' | 'contains' | 'equals' | 'starts_with' | 'excludes' | 'choice' | 'type';
+  current_deals?: boolean;
+  pipeline_id?: string;
+  stage_id?: string;
+  status?: string;
+  comparison?: string;
+  negate?: boolean;
   /** e.g. field name, tag id, substring, or "HH:mm-HH:mm" depending on subject */
   operand?: string;
   /** For contact_field equals / message_content contains — comparison value */
-  value?: string;
+  value?: string | number;
   timezone?: string;
 }
 

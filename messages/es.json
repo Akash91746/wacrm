@@ -1215,6 +1215,8 @@
         "remove_tag": "Quitar etiqueta",
         "assign_conversation": "Asignar conversación",
         "update_contact_field": "Actualizar campo del contacto",
+        "update_deal": "Mover / actualizar negocio",
+        "send_meta_conversion": "Send Meta conversion",
         "create_deal": "Crear negocio",
         "wait": "Esperar",
         "condition": "Condición (Si/Si no)",
@@ -1237,6 +1239,26 @@
         "interactive_reply": {
           "label": "Respuesta de botón / lista",
           "hint": "El cliente toca un botón o fila de lista cuyo id coincide; encadena menús entre automatizaciones"
+        },
+        "deal_created": {
+          "label": "Deal created",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_stage_changed": {
+          "label": "Pipeline stage changed",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_won": {
+          "label": "Deal won",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_lost": {
+          "label": "Deal lost",
+          "hint": "Filter by pipeline and stage"
+        },
+        "meta_lead_submitted": {
+          "label": "Formulario de Meta enviado",
+          "hint": "Cuando se recibe un cliente potencial en un formulario conectado"
         },
         "new_contact_created": {
           "label": "Nuevo contacto creado",
@@ -1344,6 +1366,61 @@
           "minutes": "Minutos",
           "hours": "Horas",
           "days": "Días"
+        },
+        "moveDeal": {
+          "moveTo": "Mover a etapa",
+          "keepStage": "Mantener etapa actual",
+          "options": "Más opciones",
+          "status": "Estado del negocio",
+          "keepStatus": "Mantener estado actual",
+          "open": "Abierto",
+          "won": "Ganado",
+          "lost": "Perdido",
+          "value": "Valor del negocio",
+          "keepValue": "Mantener valor actual",
+          "hint": "Usa el negocio que inició el flujo o el único negocio abierto del contacto en este pipeline."
+        },
+        "conditions": {
+          "deal": "Pipeline y etapa",
+          "reply": "Respuesta de WhatsApp",
+          "add": "Añadir condición",
+          "remove": "Eliminar condición",
+          "all": "Cumplir todas (Y)",
+          "any": "Cumplir alguna (O)",
+          "source": "Respuesta a",
+          "after_send": "Último envío",
+          "latest": "Último mensaje",
+          "captured": "Respuesta a la espera",
+          "exists": "Respondió",
+          "missing": "Sin respuesta",
+          "contains": "El texto contiene",
+          "equals": "El texto es igual a",
+          "starts_with": "El texto empieza por",
+          "excludes": "El texto no contiene",
+          "choice": "ID de botón o lista",
+          "type": "Tipo de mensaje",
+          "timing": "Añade una espera temporizada. Sin envío correcto no coincide ningún estado.",
+          "captureHint": "La espera de respuesta solo se reanuda al recibirla. Si vence, termina la ejecución.",
+          "historyHint": "Incluye el mensaje que inició esta ejecución si es el más reciente.",
+          "messageHint": "Busca texto en el mensaje inicial o en la respuesta que reanudó la ejecución.",
+          "dealSource": "Negocios a consultar",
+          "event": "Negocio del evento o, en su defecto, negocios actuales",
+          "current": "Todos los negocios actuales del contacto",
+          "rule": "Condición {number}",
+          "text": "Texto",
+          "interactive": "Interactivo",
+          "image": "Imagen",
+          "video": "Vídeo",
+          "audio": "Audio",
+          "document": "Documento",
+          "location": "Ubicación",
+          "name": "Nombre",
+          "email": "Correo",
+          "phone": "Teléfono",
+          "company": "Empresa",
+          "workflow": "Este flujo",
+          "noReplyHint": "Añade una espera. Comprueba si no hubo respuesta desde el primer mensaje del flujo.",
+          "workflowHint": "Comprueba la última respuesta desde el primer mensaje de esta ejecución. Añade una espera antes de comprobar si no hubo respuesta."
         },
         "subjectLabel": "Sujeto",
         "subjects": {
@@ -2008,6 +2085,7 @@
       "wabaNotSubscribed": "La cuenta de WhatsApp Business no está suscrita a esta app, así que Meta no entregará webhooks entrantes. Vuelve a ingresar el token de acceso y guarda de nuevo para suscribirla."
     },
     "sections": {
+      "integrations": "Integraciones",
       "overview": "Resumen",
       "profile": "Tu perfil",
       "security": "Acceso y seguridad",

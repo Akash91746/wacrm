@@ -1215,6 +1215,8 @@
         "remove_tag": "태그 제거",
         "assign_conversation": "대화 담당자 지정",
         "update_contact_field": "연락처 필드 업데이트",
+        "update_deal": "거래 이동 / 수정",
+        "send_meta_conversion": "Send Meta conversion",
         "create_deal": "딜 생성",
         "wait": "대기",
         "condition": "조건 (If/Else)",
@@ -1237,6 +1239,26 @@
         "interactive_reply": {
           "label": "버튼 / 목록 응답",
           "hint": "고객이 id가 일치하는 버튼이나 목록 행을 탭했을 때 — 자동화 간 메뉴를 연결할 수 있습니다"
+        },
+        "deal_created": {
+          "label": "Deal created",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_stage_changed": {
+          "label": "Pipeline stage changed",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_won": {
+          "label": "Deal won",
+          "hint": "Filter by pipeline and stage"
+        },
+        "deal_lost": {
+          "label": "Deal lost",
+          "hint": "Filter by pipeline and stage"
+        },
+        "meta_lead_submitted": {
+          "label": "Meta 양식 제출",
+          "hint": "연결된 양식에서 리드가 접수될 때"
         },
         "new_contact_created": {
           "label": "새 연락처 생성됨",
@@ -1344,6 +1366,61 @@
           "minutes": "분",
           "hours": "시간",
           "days": "일"
+        },
+        "moveDeal": {
+          "moveTo": "이동할 단계",
+          "keepStage": "현재 단계 유지",
+          "options": "추가 옵션",
+          "status": "거래 상태",
+          "keepStatus": "현재 상태 유지",
+          "open": "진행 중",
+          "won": "성공",
+          "lost": "실패",
+          "value": "거래 금액",
+          "keepValue": "현재 금액 유지",
+          "hint": "자동화를 시작한 거래 또는 이 파이프라인에서 연락처의 유일한 진행 중 거래를 사용합니다."
+        },
+        "conditions": {
+          "deal": "파이프라인 및 단계",
+          "reply": "WhatsApp 답장",
+          "add": "조건 추가",
+          "remove": "조건 삭제",
+          "all": "모든 조건 충족 (AND)",
+          "any": "하나 이상 충족 (OR)",
+          "source": "답장 대상",
+          "after_send": "마지막 전송",
+          "latest": "최신 메시지",
+          "captured": "대기 중 답장",
+          "exists": "답장함",
+          "missing": "답장 없음",
+          "contains": "텍스트 포함",
+          "equals": "텍스트 일치",
+          "starts_with": "텍스트 시작",
+          "excludes": "텍스트 미포함",
+          "choice": "버튼 또는 목록 ID",
+          "type": "메시지 유형",
+          "timing": "시간 대기 단계를 먼저 추가하세요. 전송 성공 전에는 두 상태 모두 일치하지 않습니다.",
+          "captureHint": "답장을 받아야 재개됩니다. 시간이 초과되면 종료됩니다.",
+          "historyHint": "시작 메시지를 포함한 최근 수신 메시지를 확인합니다.",
+          "messageHint": "시작 메시지 또는 실행을 재개한 답장에서 검색합니다.",
+          "dealSource": "확인할 거래",
+          "event": "이벤트 당시 거래 또는 현재 거래",
+          "current": "연락처의 모든 현재 거래",
+          "rule": "조건 {number}",
+          "text": "텍스트",
+          "interactive": "대화형",
+          "image": "이미지",
+          "video": "동영상",
+          "audio": "오디오",
+          "document": "문서",
+          "location": "위치",
+          "name": "이름",
+          "email": "이메일",
+          "phone": "전화",
+          "company": "회사",
+          "workflow": "이 워크플로",
+          "noReplyHint": "먼저 대기를 추가하세요. 첫 메시지 이후 답장이 없었는지 확인합니다.",
+          "workflowHint": "이번 실행의 첫 메시지 이후 받은 최신 답장을 확인합니다. 답장 없음을 확인하기 전에 대기 단계를 추가하세요."
         },
         "subjectLabel": "대상",
         "subjects": {
@@ -2008,6 +2085,7 @@
       "wabaNotSubscribed": "WhatsApp 비즈니스 계정이 이 앱에 구독되어 있지 않아 Meta가 수신 웹훅을 전달하지 않습니다. 액세스 토큰을 다시 입력하고 저장해 구독하세요."
     },
     "sections": {
+      "integrations": "연동",
       "overview": "개요",
       "profile": "내 프로필",
       "security": "로그인 & 보안",

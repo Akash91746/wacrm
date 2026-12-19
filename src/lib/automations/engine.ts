@@ -1,3 +1,7 @@
+import { replyEvaluator } from './reply-condition'
+import { readableContactFields } from './condition-options'
+import { validateStepsForActivation } from './validate'
+import { queueConversion, type Outcome, type Conversion } from './conversions'
 import type {
   Automation,
   AutomationLogStepResult,
@@ -15,7 +19,6 @@ import type {
   TagStepConfig,
   UpdateContactFieldStepConfig,
   WaitStepConfig,
-  CreateDealStepConfig,
   AssignConversationStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
@@ -36,6 +39,12 @@ const tErr = getT('LibErrors.engine')
 // ------------------------------------------------------------
 
 export interface AutomationContext {
+  /** Internal run state, persisted through waits and reset for each new run. */
+  workflow_sent_ids?: string[]
+  /** Content type of the inbound that resumed an interactive wait. */
+  captured_reply?: string
+  source?: Outcome
+  trace?: string[]
   /** Raw message text, for keyword_match + message_content conditions. */
   message_text?: string
   /** Conversation the event belongs to, if any. */
@@ -57,6 +66,7 @@ export interface DispatchInput {
    *  field; the per-automation user_id is read off each row when
    *  needed (sender identity for outbound messages, log audit). */
   accountId: string
+  jobId?: string
   triggerType: AutomationTriggerType
   contactId?: string | null
   context?: AutomationContext
@@ -220,7 +230,7 @@ export interface AwaitingReplyInput {
   contactId: string
   /** The inbound that may be the reply. Overwrites the parked run's
    *  message fields so the steps after the wait see the reply. */
-  context: Pick<AutomationContext, 'message_text' | 'conversation_id' | 'interactive_reply_id'>
+  context: Pick<AutomationContext, 'message_text' | 'conversation_id' | 'interactive_reply_id'> & { content_type?: string }
 }
 
 /**
@@ -299,6 +309,7 @@ export async function resumeAwaitingReply(input: AwaitingReplyInput): Promise<bo
         // Always overwrite all three, so a typed reply can't inherit a
         // stale tap id from the message that started the run.
         message_text: input.context.message_text ?? '',
+        captured_reply: input.context.content_type ?? (input.context.interactive_reply_id ? 'interactive' : 'text'),
         conversation_id: input.context.conversation_id,
         interactive_reply_id: input.context.interactive_reply_id,
       },
@@ -432,6 +443,7 @@ async function executeAutomation(automation: Automation, input: DispatchInput) {
       // after teammates join the account.
       user_id: automation.user_id,
       contact_id: input.contactId ?? null,
+      ...(input.jobId ? { deal_job_id: input.jobId } : {}),
       trigger_event: input.triggerType,
       steps_executed: [],
       // Seeded pessimistically. The row is written BEFORE any step runs,
@@ -448,6 +460,8 @@ async function executeAutomation(automation: Automation, input: DispatchInput) {
     .single()
 
   if (logErr || !log) {
+    if (input.jobId && logErr?.code === '23505') return
+    if (input.jobId) throw Error('Could not persist deal execution')
     console.error('[automations] cannot create log:', logErr)
     return
   }
@@ -455,7 +469,7 @@ async function executeAutomation(automation: Automation, input: DispatchInput) {
   await executeStepsFrom({
     automation,
     contactId: input.contactId ?? null,
-    context: input.context ?? {},
+    context: { ...input.context, workflow_sent_ids: undefined },
     parentStepId: null,
     branch: null,
     startPosition: 0,
@@ -781,6 +795,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contactId: args.contactId,
         text,
       })
+      ;(args.context.workflow_sent_ids ??= []).push(whatsapp_message_id)
       return `sent via Meta (${whatsapp_message_id})`
     }
 
@@ -801,6 +816,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contactId: args.contactId,
         payload,
       })
+      ;(args.context.workflow_sent_ids ??= []).push(whatsapp_message_id)
       return `interactive sent via Meta (${whatsapp_message_id})`
     }
 
@@ -836,6 +852,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         language: cfg.language,
         params,
       })
+      ;(args.context.workflow_sent_ids ??= []).push(whatsapp_message_id)
       return `template sent via Meta (${whatsapp_message_id})`
     }
 
@@ -965,34 +982,27 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       return `${cfg.field} updated`
     }
 
-    case 'create_deal': {
-      const cfg = step.step_config as CreateDealStepConfig
-      if (!cfg.pipeline_id || !cfg.stage_id) throw new Error(tErr('needsPipelineStage'))
-      // Match the account's configured default currency rather than
-      // the static `deals.currency` DB default — keeps automation-
-      // created deals consistent with the one-currency-per-account
-      // rule (issue #218). Fall back to USD if the row is somehow
-      // missing the value (pre-021 forks).
-      const { data: acct } = await db
-        .from('accounts')
-        .select('default_currency')
-        .eq('id', args.automation.account_id)
-        .maybeSingle()
-      await db.from('deals').insert({
-        // Tenancy + audit, same split as automation_logs above.
-        account_id: args.automation.account_id,
-        user_id: args.automation.user_id,
-        pipeline_id: cfg.pipeline_id,
-        stage_id: cfg.stage_id,
-        contact_id: args.contactId,
-        title: interpolate(cfg.title, args),
-        value: cfg.value ?? 0,
-        currency: acct?.default_currency ?? 'USD',
-        status: 'open',
+    case 'send_meta_conversion':
+      return queueConversion(args.automation.account_id, args.contactId, args.context.source, step.step_config as Conversion)
+    case 'create_deal':
+    case 'update_deal': {
+      const create = step.step_type === 'create_deal'
+      const cfg = step.step_config as Record<string, unknown>
+      const changes: Record<string, unknown> = { pipeline_id: cfg.pipeline_id }
+      if (create) changes.title = interpolate(String(cfg.title ?? ''), args)
+      if (cfg.stage_id) changes.stage_id = cfg.stage_id
+      if (!create && cfg.status) changes.status = cfg.status
+      if (typeof cfg.value === 'number') changes.value = cfg.value
+      const source = args.context.source
+      const { data, error } = await db.rpc('automation_write_deal', {
+        workspace: args.automation.account_id, actor: args.automation.user_id,
+        person: args.contactId, target: create ? null : source?.deal_id ?? null,
+        changes, source_lead: source?.lead_id ?? null,
+        chain: [...new Set([...(args.context.trace ?? []), args.automation.id])],
       })
-      return 'deal created'
+      if (error || !data) throw Error(create ? 'Check the deal pipeline and stage' : 'Select a valid pipeline with one matching open deal or use a deal trigger')
+      return (create ? 'Created deal ' : 'Updated deal ') + data
     }
-
     case 'send_webhook': {
       const cfg = step.step_config as SendWebhookStepConfig
       if (!cfg.url) throw new Error(tErr('needsUrl'))
@@ -1003,7 +1013,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!(await isDeliverableUrl(cfg.url))) {
         throw new Error(tErr('destinationNotAllowed'))
       }
-      const body = cfg.body_template ? interpolate(cfg.body_template, args) : JSON.stringify(args.context)
+      const body = cfg.body_template ? interpolate(cfg.body_template, args) : JSON.stringify({ ...args.context, workflow_sent_ids: undefined })
       const res = await pinnedFetch(cfg.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(cfg.headers ?? {}) },
@@ -1120,6 +1130,10 @@ export function matchesWholeWord(
 }
 
 export function triggerMatches(automation: Automation, ctx: AutomationContext | undefined): boolean {
+  if (automation.trigger_type === 'meta_lead_submitted') {
+    const formId = (automation.trigger_config as { form_id?: string })?.form_id
+    return !formId || formId === ctx?.vars?.form_id
+  }
   if (automation.trigger_type === 'keyword_match') {
     const cfg = automation.trigger_config as KeywordMatchTriggerConfig
     if (!cfg?.keywords || cfg.keywords.length === 0) return false
@@ -1159,35 +1173,75 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
 }
 
 async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): Promise<boolean> {
+  const reply = replyEvaluator(args.automation.account_id, args.contactId, args.context)
+  if (['group', 'reply', 'deal'].includes(cfg.subject)) {
+    const issues = validateStepsForActivation([{ step_type: 'condition', step_config: { ...cfg } }])
+    if (issues.length) throw Error(issues[0].message)
+  }
+  if (cfg.subject !== 'group') return evaluateRule(cfg, args, reply)
+  const any = cfg.match === 'any'
+  for (const rule of cfg.rules!) {
+    if (await evaluateRule(rule, args, reply) === any) return any
+  }
+  return !any
+}
+
+async function evaluateRule(cfg: ConditionStepConfig, args: ExecuteArgs, reply: ReturnType<typeof replyEvaluator>): Promise<boolean> {
   const db = supabaseAdmin()
   switch (cfg.subject) {
+    case 'reply': return reply(cfg)
+    case 'deal': {
+      const source = cfg.current_deals ? undefined : args.context.source
+      if (!args.contactId && !source?.deal_id) throw Error('No contact or deal to evaluate')
+      // A deal may already have moved again by the time the cron runs.
+      if (source?.deal_id) {
+        const matches = (!cfg.pipeline_id || cfg.pipeline_id === source.pipeline_id) &&
+          (!cfg.stage_id || cfg.stage_id === source.stage_id) &&
+          (!cfg.status || cfg.status === source.status) &&
+          (cfg.comparison !== 'gt' || Number(source.value) > Number(cfg.value)) &&
+          (cfg.comparison !== 'lt' || Number(source.value) < Number(cfg.value))
+        return cfg.negate ? !matches : matches
+      }
+      let match = db.from('deals').select('id').eq('account_id', args.automation.account_id)
+      if (args.contactId) match = match.eq('contact_id', args.contactId)
+      if (cfg.pipeline_id) match = match.eq('pipeline_id', cfg.pipeline_id)
+      if (cfg.stage_id) match = match.eq('stage_id', cfg.stage_id)
+      if (cfg.status) match = match.eq('status', cfg.status)
+      if (cfg.comparison === 'gt') match = match.gt('value', Number(cfg.value))
+      if (cfg.comparison === 'lt') match = match.lt('value', Number(cfg.value))
+      const { data } = await match.limit(1).throwOnError()
+      return cfg.negate ? !data.length : !!data.length
+    }
     case 'tag_presence': {
       if (!args.contactId || !cfg.operand) return false
       // contact_tags has no account_id column (its RLS keys off the parent
       // contact), so tenant scoping here relies on the contact-ownership
       // guard in runAutomationsForTrigger.
-      const { count } = await db
+      const { count, error } = await db
         .from('contact_tags')
         .select('id', { count: 'exact', head: true })
         .eq('contact_id', args.contactId)
         .eq('tag_id', cfg.operand)
+      if (error) throw error
       return (count ?? 0) > 0
     }
     case 'contact_field': {
-      if (!args.contactId || !cfg.operand || !(cfg.value ?? '').trim()) return false
+      if (!args.contactId || !cfg.operand || !String(cfg.value ?? '').trim()) return false
+      if (!readableContactFields.includes(cfg.operand)) throw Error("Unsupported contact field")
       // Scope to the account so the condition can't be turned into a
       // cross-tenant read oracle via the service-role client.
-      const { data } = await db
+      const { data, error } = await db
         .from('contacts')
         .select(cfg.operand)
         .eq('id', args.contactId)
         .eq('account_id', args.automation.account_id)
         .maybeSingle()
+      if (error) throw error
       const v = (data as Record<string, unknown> | null)?.[cfg.operand]
       return v != null && String(v) === String(cfg.value)
     }
     case 'message_content': {
-      const needle = (cfg.value ?? '').trim().toLowerCase()
+      const needle = String(cfg.value ?? '').trim().toLowerCase()
       if (!needle) return false
       const text = (args.context.message_text ?? '').toString()
       return text.toLowerCase().includes(needle)
@@ -1274,4 +1328,41 @@ async function markPending(id: string, status: 'done' | 'failed' | 'expired') {
     .from('automation_pending_executions')
     .update({ status })
     .eq('id', id)
+}
+
+// Jobs were collected in the deal transaction. A unique log per job protects
+// non-idempotent steps if a worker exits before deleting its claimed row.
+export async function drainDealJobs(accountId?: string) {
+  const db = supabaseAdmin()
+  const now = new Date().toISOString()
+  const query = db.from('deal_jobs').select('*').lte('due', now).order('due').limit(25)
+  if (accountId) query.eq('account_id', accountId)
+  const { data: jobs } = await query.throwOnError()
+  for (const job of jobs) {
+    const { data: claim } = await db.from('deal_jobs').update({ due: new Date(Date.now() + 120000).toISOString() })
+      .eq('id', job.id).lte('due', now).select('id').maybeSingle().throwOnError()
+    if (!claim) continue
+    const { data: automation } = await db.from('automations').select('*').match({
+      id: job.automation_id, account_id: job.account_id, is_active: true, trigger_type: job.event,
+    }).maybeSingle().throwOnError()
+    if (automation) {
+      if (job.contact_id) {
+        const { data: owned } = await db.from('contacts').select('id')
+          .match({ account_id: job.account_id, id: job.contact_id }).maybeSingle().throwOnError()
+        if (!owned) {
+          await db.from('deal_jobs').delete().eq('id', job.id).throwOnError()
+          continue
+        }
+      }
+      const { data: deal } = await db.from('deals').select('contact_id')
+        .match({ id: job.context.source.deal_id, account_id: job.account_id }).maybeSingle().throwOnError()
+      if (deal && deal.contact_id === job.contact_id) {
+        await executeAutomation(automation, {
+          jobId: job.id, accountId: job.account_id, contactId: job.contact_id,
+          triggerType: job.event, context: job.context,
+        })
+      }
+    }
+    await db.from('deal_jobs').delete().eq('id', job.id).throwOnError()
+  }
 }

@@ -1,3 +1,4 @@
+import { MAX_RULES, readableContactFields, replyOperators, replyScopes, replyTypes, needsReplyValue } from './condition-options'
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { getT } from '@/lib/i18n/translate'
@@ -100,6 +101,26 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
         issues.push({ path: `${path}.value`, message: t('fieldValueRequired') })
       }
       break
+    case 'send_meta_conversion':
+      if (!nonEmpty(c.event_name) || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(String(c.event_name)) ||
+          !['test', 'live'].includes(String(c.mode)) || !['none', 'deal', 'fixed'].includes(String(c.money))) {
+        issues.push({ path, message: 'Choose a valid Meta event, delivery mode and value source.' })
+      }
+      if (c.event_name === 'Purchase' && c.money === 'none') {
+        issues.push({ path, message: 'Purchase requires an amount and currency.' })
+      }
+      if (c.money === 'fixed' && (typeof c.amount !== 'number' || !Number.isFinite(c.amount) ||
+          c.amount < 0 || c.amount > 9999999999.99 || !/^[A-Z]{3}$/.test(String(c.currency)))) {
+        issues.push({ path, message: 'Enter a non-negative amount and three-letter currency.' })
+      }
+      break
+    case 'update_deal':
+      if (!nonEmpty(c.pipeline_id) || (!c.stage_id && !c.status && typeof c.value !== 'number') ||
+          (c.status && !['open', 'won', 'lost'].includes(String(c.status))) ||
+          (typeof c.value === 'number' && (c.value < 0 || !Number.isFinite(c.value)))) {
+        issues.push({ path, message: 'Select a pipeline and change the stage, status or amount.' })
+      }
+      break
     case 'create_deal':
       if (!nonEmpty(c.pipeline_id)) {
         issues.push({ path: `${path}.pipeline_id`, message: t('pipelineRequired') })
@@ -123,10 +144,49 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       break
     case 'condition':
-      if (!nonEmpty(c.subject)) {
+      if (c.subject === 'group') {
+        if ((c.match !== 'all' && c.match !== 'any') || !Array.isArray(c.rules) ||
+            !c.rules.length || c.rules.length > MAX_RULES) {
+          issues.push({ path, message: 'Invalid condition group.' })
+          break
+        }
+        c.rules.forEach((rule, index) => {
+          const rulePath = `${path}.rules[${index}]`
+          if (!rule || typeof rule !== 'object' || Array.isArray(rule) || rule.subject === 'group') {
+            issues.push({ path: rulePath, message: 'Expected a single condition.' })
+          } else {
+            validateOne({ step_type: 'condition', step_config: rule }, rulePath, issues)
+          }
+        })
+        break
+      }
+      if (c.subject === 'reply') {
+        if (!replyScopes.some(scope => scope === c.scope) || !replyOperators.some(op => op === c.operator)) {
+          issues.push({ path, message: 'Select a reply source and comparison.' })
+        } else if (needsReplyValue(c.operator) && (!nonEmpty(c.value) ||
+            (c.operator === 'type' && !replyTypes.some(type => type === c.value)))) {
+          issues.push({ path: `${path}.value`, message: t('conditionValueRequired') })
+        }
+        break
+      }
+      if (c.subject === 'deal' && (
+          (c.status && !['open', 'won', 'lost'].some(status => status === c.status)) ||
+          (c.stage_id && !nonEmpty(c.pipeline_id)) ||
+          ['pipeline_id','stage_id','status','comparison'].some(k => c[k] !== undefined && typeof c[k] !== 'string') ||
+          ['current_deals','negate'].some(k => c[k] !== undefined && typeof c[k] !== 'boolean'))) {
+        issues.push({ path, message: 'Check the pipeline, stage and status.' })
+      }
+      if (c.subject === 'contact_field' && nonEmpty(c.operand) && !readableContactFields.some(field => field === c.operand)) {
+        issues.push({ path: `${path}.operand`, message: t('conditionOperandRequired') })
+      }
+      if (!['deal','tag_presence','message_content','contact_field','time_of_day'].some(subject => subject === c.subject)) {
         issues.push({ path: `${path}.subject`, message: t('conditionSubjectRequired') })
       }
-      if (c.subject !== 'message_content' && !nonEmpty(c.operand)) {
+      if (c.subject === 'deal' && c.comparison &&
+          (!['gt','lt'].includes(String(c.comparison)) || typeof c.value !== 'number' || !Number.isFinite(c.value))) {
+        issues.push({ path, message: 'Enter a deal value to compare.' })
+      }
+      if (c.subject !== 'deal' && c.subject !== 'message_content' && !nonEmpty(c.operand)) {
         issues.push({ path: `${path}.operand`, message: t('conditionOperandRequired') })
       }
       if (

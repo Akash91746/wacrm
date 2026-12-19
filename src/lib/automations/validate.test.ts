@@ -169,7 +169,7 @@ describe("validateStepsForActivation", () => {
     const issues = validateStepsForActivation([
       {
         step_type: "condition",
-        step_config: { subject: "tag", operand: "vip" },
+        step_config: { subject: "tag_presence", operand: "vip" },
         branches: {
           yes: [{ step_type: "add_tag", step_config: { tag_id: "" } }],
           no: [

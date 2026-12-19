@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { MAX_RULES, contactFields, replyScopes, replyOperators, replyTypes, needsReplyValue } from "@/lib/automations/condition-options"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
@@ -129,6 +130,8 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
   remove_tag: { label: "remove_tag", icon: TagIcon, border: "border-l-primary" },
   assign_conversation: { label: "assign_conversation", icon: UserCheck, border: "border-l-primary" },
   update_contact_field: { label: "update_contact_field", icon: PencilLine, border: "border-l-primary" },
+  send_meta_conversion: { label: "send_meta_conversion", icon: Webhook, border: "border-l-primary" },
+  update_deal: { label: "update_deal", icon: PencilLine, border: "border-l-primary" },
   create_deal: { label: "create_deal", icon: Briefcase, border: "border-l-primary" },
   wait: { label: "wait", icon: Hourglass, border: "border-l-border" },
   condition: { label: "condition", icon: GitBranch, border: "border-l-amber-500" },
@@ -146,6 +149,8 @@ const ADDABLE_STEPS: AutomationStepType[] = [
   "assign_conversation",
   "update_contact_field",
   "create_deal",
+  "update_deal",
+  "send_meta_conversion",
   "wait",
   "condition",
   "send_webhook",
@@ -157,6 +162,11 @@ const TRIGGER_OPTIONS: { value: AutomationTriggerType }[] = [
   { value: "first_inbound_message" },
   { value: "keyword_match" },
   { value: "interactive_reply" },
+  { value: "meta_lead_submitted" },
+  { value: "deal_created" },
+  { value: "deal_stage_changed" },
+  { value: "deal_won" },
+  { value: "deal_lost" },
   { value: "new_contact_created" },
   { value: "conversation_assigned" },
   { value: "tag_added" },
@@ -207,6 +217,10 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
       return { mode: "round_robin" }
     case "update_contact_field":
       return { field: "name", value: "" }
+    case "send_meta_conversion":
+      return { event_name: "QualifiedLead", mode: "test", money: "none" }
+    case "update_deal":
+      return { pipeline_id: "", stage_id: "" }
     case "create_deal":
       return { pipeline_id: "", stage_id: "", title: "", value: 0 }
     case "wait":
@@ -785,7 +799,7 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
             <TriggerCard
               type={state.trigger_type}
               config={state.trigger_config}
-              onTypeChange={(tVal) => patchTop("trigger_type", tVal)}
+              onTypeChange={(trigger_type) => setState(prev => ({ ...prev, trigger_type, trigger_config: {} }))}
               onConfigChange={(c) => patchTop("trigger_config", c)}
               t={t}
             />
@@ -810,6 +824,103 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
 // ------------------------------------------------------------
 // Trigger card
 // ------------------------------------------------------------
+
+function DealFilters({ cfg, set, kind }: {
+  cfg: Record<string, unknown>
+  set: (patch: Record<string, unknown>) => void
+  kind: string
+}) {
+  const t = useTranslations("Automations.builder")
+  const { pipelines, stages } = useResources()
+  const options = stages.filter(stage => stage.pipeline_id === cfg.pipeline_id)
+  const updating = kind === "update_deal"
+  const condition = kind === "condition"
+  const [optionsOpen, setOptionsOpen] = useState(() => !!cfg.status || typeof cfg.value === "number")
+  const stagePicker = (key: string, label: string) => (
+    <FieldBlock label={label}>
+      <select className={SELECT_CLASS} aria-label={label} value={String(cfg[key] ?? "")} disabled={!cfg.pipeline_id}
+        onChange={e => set({ [key]: e.target.value })}>
+        <option value="">{updating ? t("config.moveDeal.keepStage") : "Any stage"}</option>
+        {!!cfg[key] && !options.some(stage => stage.id === cfg[key]) && <option disabled value={String(cfg[key])}>{t("pipelines.unknownStage", { id: String(cfg[key]) })}</option>}
+        {options.map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
+      </select>
+    </FieldBlock>
+  )
+  const dealFields = (condition || updating) && <>
+      <FieldBlock label={t("config.moveDeal.status")}>
+        <select className={SELECT_CLASS} aria-label={t("config.moveDeal.status")} value={String(cfg.status ?? "")} onChange={e => set({status:e.target.value})}>
+          <option value="">{updating ? t("config.moveDeal.keepStatus") : "Any status"}</option>
+          <option value="open">{t("config.moveDeal.open")}</option><option value="won">{t("config.moveDeal.won")}</option><option value="lost">{t("config.moveDeal.lost")}</option>
+        </select>
+      </FieldBlock>
+      {condition && <FieldBlock label="Deal value">
+        <select className={SELECT_CLASS} aria-label="Deal value" value={String(cfg.comparison ?? "")} onChange={e => set({comparison:e.target.value})}>
+          <option value="">Any amount</option><option value="gt">Greater than</option><option value="lt">Less than</option>
+        </select>
+      </FieldBlock>}
+      {(updating || !!cfg.comparison) && <FieldBlock label={updating ? t("config.moveDeal.value") : "Amount"}>
+        <Input aria-label={updating ? t("config.moveDeal.value") : "Amount"}
+          placeholder={updating ? t("config.moveDeal.keepValue") : undefined} type="number" min="0" step="0.01" value={String(cfg.value ?? "")}
+          onChange={e => set({value:e.target.value === "" ? "" : Number(e.target.value)})}/>
+      </FieldBlock>}
+  </>
+  return <>
+    {condition && <FieldBlock label="Match">
+      <select className={SELECT_CLASS} aria-label="Match" value={cfg.negate ? "no" : "yes"} onChange={e => set({negate: e.target.value === "no"})}>
+        <option value="yes">Has a matching deal</option>
+        <option value="no">Has no matching deal</option>
+      </select>
+    </FieldBlock>}
+    <FieldBlock label={t("pipelines.pipelineLabel")}>
+      <select className={SELECT_CLASS} aria-label={t("pipelines.pipelineLabel")} value={String(cfg.pipeline_id ?? "")}
+        onChange={e => set({pipeline_id:e.target.value, stage_id:"", previous_stage_id:""})}>
+        <option value="">{updating ? t("pipelines.selectPipeline") : "Any pipeline"}</option>
+        {!!cfg.pipeline_id && !pipelines.some(p => p.id === cfg.pipeline_id) && <option disabled value={String(cfg.pipeline_id)}>{t("pipelines.unknownPipeline", { id: String(cfg.pipeline_id) })}</option>}
+        {pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+    </FieldBlock>
+    {kind === "deal_stage_changed" && stagePicker("previous_stage_id", "From stage")}
+    {stagePicker("stage_id", updating ? t("config.moveDeal.moveTo") : kind === "deal_stage_changed" ? "To stage" : "Stage")}
+    {updating && <>
+      <details className="group/options mb-2 border-t border-border" open={optionsOpen}
+        onToggle={event => setOptionsOpen(event.currentTarget.open)}>
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-sm text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          {t("config.moveDeal.options")}
+          <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open/options:rotate-180" />
+        </summary>
+        {dealFields}
+      </details>
+      <p className="text-xs text-muted-foreground">{t("config.moveDeal.hint")}</p>
+    </>}
+    {condition && <>
+      {dealFields}
+      <p className="text-xs text-muted-foreground">All filters in this rule must match the same deal.</p>
+    </>}
+  </>
+}
+
+function LeadFormPicker({ value, change }: { value: string; change: (id: string) => void }) {
+  const [forms, setForms] = useState<{form_id: string; name: string; meta_pages: {name: string}}[]>([])
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    fetch("/api/meta-leads?view=forms")
+      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(setForms)
+      .catch(() => setFailed(true))
+  }, [])
+  return (
+    <label className="block text-xs text-muted-foreground">
+      Instant Form
+      <select className="mt-1 min-h-10 w-full rounded-md border bg-muted px-2 text-sm text-foreground"
+        value={value} onChange={event => change(event.target.value)}>
+        <option value="">All enabled forms</option>
+        {value && !forms.some(form => form.form_id === value) && <option value={value}>Form {value}</option>}
+        {forms.map(form => <option key={form.form_id} value={form.form_id}>{form.meta_pages.name} · {form.name}</option>)}
+      </select>
+      {failed && <span role="alert">Could not load forms.</span>}
+    </label>
+  )
+}
 
 function TriggerCard({
   type,
@@ -878,6 +989,12 @@ function TriggerCard({
             )}
             {type === "interactive_reply" && (
               <InteractiveReplyConfig config={config} onChange={onConfigChange} t={t} />
+            )}
+            {type.startsWith("deal_") && (
+              <DealFilters cfg={config} set={patch => onConfigChange({...config,...patch})} kind={type} />
+            )}
+            {type === "meta_lead_submitted" && (
+              <LeadFormPicker value={String(config.form_id ?? "")} change={form_id => onConfigChange({ form_id })} />
             )}
             {type === "tag_added" && (
               <div>
@@ -1110,6 +1227,7 @@ function StepRenderer({
   basePath: StepPath
 } & Omit<StepListProps, "steps" | "basePath" | "scope">) {
   const t = useTranslations("Automations.builder")
+  const resources = useResources()
   const path = childPath(basePath, scope, index)
   const meta = STEP_META[step.step_type]
   const Icon = meta.icon
@@ -1157,7 +1275,7 @@ function StepRenderer({
                 {isCondition ? t("kindCondition") : step.step_type === "wait" ? t("kindWait") : t("kindAction")}
               </div>
               <div className="truncate text-sm font-medium text-foreground">{t(`steps.${meta.label}`)}</div>
-              <div className="truncate text-[11px] text-muted-foreground">{previewFor(step, t)}</div>
+              <div className="truncate text-[11px] text-muted-foreground">{previewFor(step, t, resources)}</div>
             </div>
             <ChevronDown
               className={cn("h-4 w-4 text-muted-foreground transition-transform", expanded && "rotate-180")}
@@ -1311,6 +1429,9 @@ function AddButton({ onPick }: { onPick: (t: AutomationStepType) => void }) {
 // Per-step config editor
 // ------------------------------------------------------------
 
+type Rule = Record<string, unknown>
+const newReplyRule = () => ({ subject: "reply", scope: "workflow", operator: "exists" })
+
 function ConditionEditor({
   step,
   onChange,
@@ -1320,8 +1441,46 @@ function ConditionEditor({
 }) {
   const t = useTranslations("Automations.builder")
   const cfg = step.step_config
-  const set = (patch: Record<string, unknown>) =>
-    onChange({ ...step, step_config: editConditionConfig(cfg, patch, browserTimeZone()) })
+  const rules = cfg.subject === "group" && Array.isArray(cfg.rules) ? cfg.rules.map(rule => (rule ?? {}) as Rule) : [cfg]
+  const match = cfg.match === "any" ? "any" : "all"
+  const update = (next: Rule[], mode = match) => onChange({
+    ...step, step_config: next.length === 1 ? next[0] : {subject: "group", match: mode, rules: next},
+  })
+  return <div className="space-y-3">
+    {rules.length > 1 && <select className={SELECT_CLASS} aria-label={t("config.matchType")}
+      value={match} onChange={e => update(rules, e.target.value)}>
+      <option value="all">{t("config.conditions.all")}</option>
+      <option value="any">{t("config.conditions.any")}</option>
+    </select>}
+    {rules.map((rule, index) => (
+      <fieldset key={index} className={rules.length > 1 ? "min-w-0 rounded-lg border p-3" : "min-w-0"}>
+        {rules.length > 1 && <legend className="px-1 text-xs font-medium">
+          {t("config.conditions.rule", {number: index + 1})}
+          <Button type="button" size="icon-sm" variant="ghost" className="ml-1 text-muted-foreground hover:text-destructive"
+            aria-label={t("config.conditions.remove") + " " + (index + 1)}
+            onClick={() => update(rules.filter((_, i) => i !== index))}><Trash2 className="size-4" /></Button>
+        </legend>}
+        <ConditionRule cfg={rule} change={next => update(rules.map((r, i) => i === index ? next : r))} />
+      </fieldset>
+    ))}
+    {rules.length < MAX_RULES && <Button type="button" size="sm" variant="outline"
+      onClick={() => update([...rules, newReplyRule()])}><Plus />{t("config.conditions.add")}</Button>}
+  </div>
+}
+
+function ConditionRule({cfg, change}: {cfg: Rule; change: (next: Rule) => void}) {
+  const t = useTranslations("Automations.builder")
+  const label = (key: string) => t(`config.conditions.${key}`)
+  const set = (patch: Rule) => change(editConditionConfig(cfg, patch, browserTimeZone()))
+  function picker(title: string, key: string, options: readonly string[]) {
+    return <FieldBlock label={title}>
+      <select className={SELECT_CLASS} aria-label={title} value={String(cfg[key] ?? "")}
+        onChange={e => set({[key]: e.target.value, ...(key === "operator" ? {value: ""} : {})})}>
+        {!options.includes(String(cfg[key])) && <option value={String(cfg[key] ?? "")} disabled>{String(cfg[key] || "—")}</option>}
+        {options.map(item => <option value={item} key={item}>{label(item)}</option>)}
+      </select>
+    </FieldBlock>
+  }
   const subject = (cfg.subject as string) ?? "tag_presence"
   const timezone = (cfg.timezone as string | undefined) ?? LEGACY_CONDITION_TIMEZONE
 
@@ -1330,33 +1489,44 @@ function ConditionEditor({
       <FieldBlock label={t("config.subjectLabel")}>
         <select
           value={subject}
-          onChange={(e) => set({ subject: e.target.value })}
+          aria-label={t("config.subjectLabel")}
+          onChange={e => change(e.target.value === "reply" ? newReplyRule() : {subject: e.target.value})}
           className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground"
         >
+          <option value="deal">{label("deal")}</option>
+          <option value="reply">{label("reply")}</option>
           <option value="tag_presence">{t("config.subjects.tag_presence")}</option>
           <option value="contact_field">{t("config.subjects.contact_field")}</option>
           <option value="message_content">{t("config.subjects.message_content")}</option>
           <option value="time_of_day">{t("config.subjects.time_of_day")}</option>
         </select>
       </FieldBlock>
-      {subject !== "message_content" && (
-        <FieldBlock label={t("config.operandLabel")}>
-          <Input
-            placeholder={
-              subject === "time_of_day"
-                ? t("config.placeholderTime")
-                : subject === "contact_field"
-                ? t("config.placeholderContact")
-                : subject === "tag_presence"
-                ? t("config.placeholderTag")
-                : ""
-            }
-            value={(cfg.operand as string) ?? ""}
-            onChange={(e) => set({ operand: e.target.value })}
-            className="bg-muted text-foreground"
-          />
+      {subject === "deal" && <>
+        <FieldBlock label={label("dealSource")}>
+          <select className={SELECT_CLASS} aria-label={label("dealSource")} value={cfg.current_deals ? "current" : "event"}
+            onChange={e => set({current_deals: e.target.value === "current"})}>
+            <option value="event">{label("event")}</option>
+            <option value="current">{label("current")}</option>
+          </select>
         </FieldBlock>
-      )}
+        <DealFilters kind="condition" cfg={cfg} set={set} />
+      </>}
+      {subject === "reply" && <>
+        {cfg.scope !== "workflow" && picker(label("source"), "scope", replyScopes)}
+        <p className="mb-3 text-xs text-muted-foreground">{label(cfg.scope === "workflow" ? (cfg.operator === "missing" ? "noReplyHint" : "workflowHint") : cfg.scope === "after_send" ? "timing" : cfg.scope === "latest" ? "historyHint" : "captureHint")}</p>
+        {picker(t("config.matchType"), "operator", replyOperators)}
+        {cfg.operator === "type" ? picker(label("type"), "value", replyTypes) : needsReplyValue(cfg.operator) &&
+          <FieldBlock label={t("config.valueLabel")}>
+            <Input aria-label={t("config.valueLabel")} value={String(cfg.value ?? "")} onChange={e => set({value: e.target.value})} />
+          </FieldBlock>}
+      </>}
+      {subject === "tag_presence" && <TagSelect t={t} value={String(cfg.operand ?? "")} onChange={operand => set({operand})} />}
+      {subject === "contact_field" && picker(t("config.subjects.contact_field"), "operand", contactFields)}
+      {subject === "message_content" && <p className="mb-2 text-xs text-muted-foreground">{label("messageHint")}</p>}
+      {subject === "time_of_day" && <FieldBlock label={t("config.operandLabel")}>
+        <Input placeholder={t("config.placeholderTime")} value={String(cfg.operand ?? "")}
+          onChange={e => set({operand: e.target.value})} className="bg-muted text-foreground" />
+      </FieldBlock>}
       {subject === "time_of_day" && (
         <FieldBlock label={t("config.timezoneLabel")}>
           <Select value={timezone} onValueChange={(v) => v && set({ timezone: v })}>
@@ -1512,6 +1682,29 @@ function StepEditor({
           </FieldBlock>
         </>
       )
+    case "update_deal":
+      return <DealFilters kind="update_deal" cfg={cfg} set={set} />
+    case "send_meta_conversion":
+      return <>
+        <FieldBlock label="Event name">
+          <Input value={String(cfg.event_name ?? "")} onChange={e => set({event_name:e.target.value})}/>
+        </FieldBlock>
+        <FieldBlock label="Delivery">
+          <select className={SELECT_CLASS} value={String(cfg.mode ?? "test")} onChange={e => set({mode:e.target.value})}>
+            <option value="test">Test event</option><option value="live">Live event</option>
+          </select>
+        </FieldBlock>
+        <FieldBlock label="Value">
+          <select className={SELECT_CLASS} value={String(cfg.money ?? "none")} onChange={e => set({money:e.target.value})}>
+            <option value="none">No value</option><option value="deal">Triggering deal value</option><option value="fixed">Fixed amount</option>
+          </select>
+        </FieldBlock>
+        {cfg.money === "fixed" && <>
+          <FieldBlock label="Amount"><Input type="number" min="0" step="0.01" value={String(cfg.amount ?? "")} onChange={e => set({amount:e.target.value === "" ? "" : Number(e.target.value)})}/></FieldBlock>
+          <FieldBlock label="Currency"><Input placeholder="INR" maxLength={3} value={String(cfg.currency ?? "")} onChange={e => set({currency:e.target.value.toUpperCase()})}/></FieldBlock>
+        </>}
+        <p className="text-xs text-muted-foreground">Requires an attributed Instant Form lead and a dataset in Settings → Integrations.</p>
+      </>
     case "create_deal":
       return (
         <>
@@ -1613,6 +1806,7 @@ function FieldBlock({
 function previewFor(
   step: BuilderStep,
   t: ReturnType<typeof useTranslations>,
+  resources: AutomationResources,
 ): string {
   switch (step.step_type) {
     case "send_message":
@@ -1639,12 +1833,35 @@ function previewFor(
       })
     }
     case "condition": {
-      const subject = String(step.step_config.subject ?? "?")
-      const label = ["tag_presence", "contact_field", "message_content", "time_of_day"].includes(subject)
-        ? t(`config.subjects.${subject}`)
-        : subject
+      const cfg = step.step_config
+      const describe = (rule: Rule) => {
+        if (!rule) return "?"
+        if (rule.subject === "deal") {
+          const pipeline = resources.pipelines.find(p => p.id === rule.pipeline_id)
+          const stage = resources.stages.find(s => s.id === rule.stage_id)
+          return [rule.negate ? "No matching deal" : t("config.conditions.deal"), pipeline?.name, stage?.name, rule.status].filter(Boolean).join(" · ")
+        }
+        if (rule.subject === "reply" && replyOperators.some(op => op === rule.operator)) {
+          return [rule.scope === "workflow" ? t("config.conditions.workflow") : t("config.conditions.reply"), t(`config.conditions.${rule.operator}`), rule.value].filter(Boolean).join(" · ")
+        }
+        const subject = String(rule.subject)
+        return ["tag_presence", "contact_field", "message_content", "time_of_day"].includes(subject)
+          ? t(`config.subjects.${subject}`) : subject
+      }
+      const label = cfg.subject === "group" && Array.isArray(cfg.rules)
+        ? cfg.rules.map(describe).join(cfg.match === "any" ? " OR " : " AND ") : describe(cfg)
       return t("preview.when", { subject: label })
     }
+    case "update_deal": {
+      const cfg = step.step_config
+      const pipeline = resources.pipelines.find(p => p.id === cfg.pipeline_id)
+      const stage = resources.stages.find(s => s.pipeline_id === cfg.pipeline_id && s.id === cfg.stage_id)
+      const status = ["open", "won", "lost"].includes(String(cfg.status)) ? t(`config.moveDeal.${cfg.status}`) : ""
+      return [[pipeline?.name, stage?.name].filter(Boolean).join(" → "), status,
+        typeof cfg.value === "number" ? String(cfg.value) : ""].filter(Boolean).join(" · ")
+    }
+    case "send_meta_conversion":
+      return String(step.step_config.event_name) + " · " + String(step.step_config.mode)
     case "send_webhook":
       return (step.step_config.url as string) || t("preview.noUrl")
     default:

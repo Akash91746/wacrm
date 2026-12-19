@@ -767,6 +767,20 @@ describe("wait_for_reply", () => {
     h.state.automations = [menuAutomation()];
   });
 
+  it("tracks only this run's sends across a timed wait", async () => {
+    h.state.steps = [
+      step("hello", "send_message", 0, say("Hello")),
+      step("wait", "wait", 1, {amount: 1, unit: "minutes"}),
+    ];
+    await runAutomationsForTrigger({
+      accountId: ACCOUNT,
+      triggerType: "new_message_received",
+      contactId: "c1",
+      context: { conversation_id: "conv1", workflow_sent_ids: ["previous-run"] },
+    });
+    expect(h.state.pending[0].context).toMatchObject({workflow_sent_ids: ["m1"]});
+  });
+
   it("parks after the buttons instead of evaluating the condition on the trigger text", async () => {
     h.state.steps = userMenu();
 
@@ -779,6 +793,7 @@ describe("wait_for_reply", () => {
     const parked = h.state.pending[0];
     expect(parked).toMatchObject({
       status: "awaiting_reply",
+      context: { workflow_sent_ids: ["m1"] },
       account_id: ACCOUNT,
       contact_id: "c1",
       parent_step_id: null,
@@ -789,6 +804,30 @@ describe("wait_for_reply", () => {
     expect(deadline).toBeGreaterThan(23.9 * 3_600_000);
     expect(deadline).toBeLessThanOrEqual(24 * 3_600_000);
     expect(h.state.logUpdates.at(-1)).toMatchObject({ status: "partial" });
+  });
+
+  it.each([
+    ["all", "web", "crm.stelltech.ai"],
+    ["all", "other", "Other options"],
+    ["any", "other", "crm.stelltech.ai"],
+  ])("evaluates %s captured rules for choice %s", async (match, choice, result) => {
+    h.state.steps = userMenu();
+    h.state.steps[1].step_config = {
+      subject: "group", match, rules: [
+        {subject: "reply", scope: "captured", operator: "equals", value: "website"},
+        {subject: "reply", scope: "captured", operator: "choice", value: "web"},
+      ],
+    };
+    await trigger("Hii");
+    await reply("Website", choice);
+    expect(sentTexts()).toEqual([result, "Thanks for contacting"]);
+  });
+
+  it("does not treat the initial message as a captured reply", async () => {
+    h.state.steps = userMenu(false);
+    h.state.steps[1].step_config = {subject: "reply", scope: "captured", operator: "exists"};
+    await trigger("Website");
+    expect(sentTexts()).toEqual(["Other options", "Thanks for contacting"]);
   });
 
   it("resumes with the tapped button, so the condition takes the YES branch", async () => {
