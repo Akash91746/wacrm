@@ -10,6 +10,7 @@ export function BrandLogo({ className }: { className?: string }) {
         width={221}
         height={51}
         unoptimized
+        loading="eager"
         className="h-auto w-full dark:hidden"
       />
       <Image
@@ -18,6 +19,7 @@ export function BrandLogo({ className }: { className?: string }) {
         width={221}
         height={51}
         unoptimized
+        loading="eager"
         className="hidden h-auto w-full dark:block"
       />
     </span>
