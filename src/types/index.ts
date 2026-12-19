@@ -613,7 +613,14 @@ export interface CreateDealStepConfig {
   value?: number;
 }
 
+export interface WaitWindow {
+  start: string;
+  end: string;
+  timezone: string;
+}
+
 export interface WaitStepConfig {
+  window?: WaitWindow;
   amount: number;
   unit: 'minutes' | 'hours' | 'days';
 }

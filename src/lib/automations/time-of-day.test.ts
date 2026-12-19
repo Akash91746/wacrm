@@ -5,6 +5,8 @@ import {
   isWithinTimeWindow,
   listTimeZones,
   minutesInTimeZone,
+  nextWaitOpening,
+  validWaitWindow,
   withConditionTimezone,
 } from "./time-of-day";
 
@@ -74,5 +76,36 @@ describe("time zone helpers", () => {
       .toMatchObject({ subject: "time_of_day", timezone: "Europe/Vilnius" });
     expect(editConditionConfig({ subject: "time_of_day", timezone: "UTC" }, { timezone: "Asia/Seoul" }, "Europe/Vilnius"))
       .toMatchObject({ timezone: "Asia/Seoul" });
+  });
+});
+
+describe("wait windows", () => {
+  const window = { start: "09:00", end: "19:00", timezone: "Asia/Kolkata" };
+
+  it("preserves ordinary waits and in-window timestamps", () => {
+    const due = at("2026-12-19T03:30:21.123Z");
+    expect(nextWaitOpening(due)).toBe(due);
+    expect(nextWaitOpening(due, window)).toBe(due);
+  });
+
+  it("defers at closing and before opening to exactly 9 AM IST", () => {
+    for (const due of ["2026-12-19T13:30:00Z", "2026-12-20T03:29:59Z"]) {
+      expect(nextWaitOpening(at(due), window)).toEqual(at("2026-12-20T03:30:00Z"));
+    }
+  });
+
+  it("supports windows crossing midnight and skipped local hours", () => {
+    const overnight = { ...window, start: "22:00", end: "06:00" };
+    const due = at("2026-12-19T20:30:00Z");
+    expect(nextWaitOpening(due, overnight)).toBe(due);
+    expect(nextWaitOpening(at("2026-03-08T06:55:00Z"), {
+      start: "02:30", end: "04:00", timezone: "America/New_York",
+    })).toEqual(at("2026-03-08T07:00:00Z"));
+  });
+
+  it("rejects empty, malformed or ambiguous windows", () => {
+    for (const patch of [{ start: "" }, { end: "24:00" }, { timezone: "Invalid" }, { end: "09:00" }]) {
+      expect(validWaitWindow({ ...window, ...patch })).toBe(false);
+    }
   });
 });

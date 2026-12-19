@@ -1106,6 +1106,34 @@ describe("wait_for_reply", () => {
       ];
     }
 
+    it("reschedules a late claim without repeating the original delay", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date("2026-12-19T12:30:00Z"));
+        const window = { start: "09:00", end: "19:00", timezone: "Asia/Kolkata" };
+        h.state.steps = [
+          step("wait", "wait", 0, { ...wait, window }),
+          step("after", "send_message", 1, say("after wait")),
+        ];
+        await trigger("Hii");
+        const row = h.state.pending[0];
+        expect(row.run_at).toBe("2026-12-20T03:30:00.000Z");
+        vi.setSystemTime(new Date("2026-12-20T14:00:00Z"));
+        row.status = "running";
+        await resumeDue();
+        expect(row).toMatchObject({ status: "pending", run_at: "2026-12-21T03:30:00.000Z" });
+        expect(await claimPendingExecution("p1")).toBe(false);
+        expect(engineSendText).not.toHaveBeenCalled();
+        vi.setSystemTime(new Date("2026-12-21T03:30:00Z"));
+        expect(await claimPendingExecution("p1")).toBe(true);
+        await resumeDue();
+        expect(engineSendText).toHaveBeenCalledTimes(1);
+        expect(row.status).toBe("done");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("records which step parked the run", async () => {
       h.state.steps = waitInBranch();
       await trigger("Hii");
@@ -1262,7 +1290,7 @@ describe("wait_for_reply", () => {
     it("stamps claimed_at when claiming and requeues claims older than the stall window", async () => {
       h.state.steps = waitInBranch();
       await trigger("Hii");
-      const claimTime = new Date("2026-10-16T10:00:00Z");
+      const claimTime = new Date(h.state.pending[0].run_at as string);
 
       expect(await claimPendingExecution("p1", claimTime)).toBe(true);
       expect(await claimPendingExecution("p1", claimTime)).toBe(false);

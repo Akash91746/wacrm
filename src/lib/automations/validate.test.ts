@@ -42,6 +42,19 @@ describe("validateStepsForActivation", () => {
     ]);
   });
 
+  it("validates the daily window on waits inside branches", () => {
+    const window = { start: "09:00", end: "19:00", timezone: "Asia/Kolkata" };
+    const wait = { step_type: "wait", step_config: { amount: 4, unit: "hours", window } };
+    const steps = [{
+      step_type: "condition",
+      step_config: { subject: "reply", scope: "workflow", operator: "missing" },
+      branches: { yes: [wait] },
+    }];
+    expect(validateStepsForActivation(steps)).toEqual([]);
+    window.end = window.start;
+    expect(validateStepsForActivation(steps)).toMatchObject([{ path: "steps[0].yes.steps[0].window" }]);
+  });
+
   it("checks wait amount and unit boundaries", () => {
     const issues = validateStepsForActivation([
       { step_type: "wait", step_config: { amount: 0, unit: "minutes" } },

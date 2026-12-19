@@ -1390,6 +1390,9 @@
         "dealTitleOptional": "Título (opcional)",
         "dealTitleDefault": "Nome do contato",
         "dealValueOptional": "Valor do negócio (opcional)",
+        "waitWindow": "Retomar apenas neste horário",
+        "waitFrom": "De",
+        "waitUntil": "Até",
         "amountLabel": "Quantidade",
         "unitLabel": "Unidade",
         "units": {
@@ -2879,6 +2882,7 @@
       "dealTitleInvalid": "O título deve ser texto",
       "dealValueInvalid": "O valor do negócio deve ser um número não negativo",
       "waitAmountInvalid": "o tempo de espera deve ser maior que 0",
+      "waitWindowInvalid": "Escolha horários de início e fim diferentes e um fuso horário válido.",
       "waitUnitInvalid": "a unidade de espera deve ser minutos, horas ou dias",
       "conditionSubjectRequired": "o critério da condição é obrigatório",
       "conditionOperandRequired": "o operando da condição é obrigatório",

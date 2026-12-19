@@ -1390,6 +1390,9 @@
         "dealTitleOptional": "Title (optional)",
         "dealTitleDefault": "Contact name",
         "dealValueOptional": "Deal value (optional)",
+        "waitWindow": "Resume only during these hours",
+        "waitFrom": "From",
+        "waitUntil": "Until",
         "amountLabel": "Amount",
         "unitLabel": "Unit",
         "units": {
@@ -2879,6 +2882,7 @@
       "dealTitleInvalid": "Title must be text",
       "dealValueInvalid": "Deal value must be a non-negative number",
       "waitAmountInvalid": "wait amount must be greater than 0",
+      "waitWindowInvalid": "Choose different start and end times and a valid time zone.",
       "waitUnitInvalid": "wait unit must be minutes, hours, or days",
       "conditionSubjectRequired": "condition subject is required",
       "conditionOperandRequired": "condition operand is required",

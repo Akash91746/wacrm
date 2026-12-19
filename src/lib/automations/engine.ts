@@ -32,7 +32,7 @@ import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isBlockedDestinationError, pinnedFetch } from '@/lib/webhooks/pinned-fetch'
 import { getT } from '@/lib/i18n/translate'
-import { isWithinTimeWindow } from './time-of-day'
+import { isWithinTimeWindow, nextWaitOpening } from './time-of-day'
 
 /** Step errors land in automation_logs and are shown on the logs page. */
 const tErr = getT('LibErrors.engine')
@@ -212,6 +212,24 @@ export async function resumePendingExecution(pending: {
       await setLogError(pending.log_id, tErr('stepRemovedWhileWaiting'))
       return
     }
+    // A late cron claim may have missed the window. Reuse the same row
+    // without restarting the delay or replacing a newer enrollment.
+    const now = new Date()
+    const opening = nextWaitOpening(now, resumePoint.window)
+    if (opening > now) {
+      const { error: rescheduleError } = await db.from('automation_pending_executions')
+        .update({ status: 'pending', claimed_at: null, run_at: opening.toISOString() })
+        .eq('id', pending.id)
+        .eq('status', 'running')
+      if (rescheduleError?.code === UNIQUE_VIOLATION) {
+        // Another enrollment reached this wait while the old row was claimed.
+        await markPending(pending.id, 'superseded')
+        await setLogError(pending.log_id, tErr('supersededByNewerRun'))
+        return
+      }
+      if (rescheduleError) throw rescheduleError
+      return
+    }
     await runResumed({
       automation: automation as Automation,
       contactId: pending.contact_id,
@@ -373,7 +391,9 @@ interface PendingRow {
   context: AutomationContext | null
 }
 
-type ResumePoint = Pick<ExecuteArgs, 'parentStepId' | 'branch' | 'startPosition'>
+type ResumePoint = Pick<ExecuteArgs, 'parentStepId' | 'branch' | 'startPosition'> & {
+  window?: WaitStepConfig['window']
+}
 
 async function resolveResumePoint(
   pending: Pick<PendingRow, 'parent_step_id' | 'branch' | 'next_step_position' | 'parked_step_id'>,
@@ -382,14 +402,15 @@ async function resolveResumePoint(
   if (pending.parked_step_id) {
     const { data: parkedStep, error } = await supabaseAdmin()
       .from('automation_steps')
-      .select('id, parent_step_id, branch, position')
+      .select('id, parent_step_id, branch, position, step_type, step_config')
       .eq('id', pending.parked_step_id)
       .eq('automation_id', automationId)
       .maybeSingle()
     if (error) throw new Error(error.message)
     if (!parkedStep) return null
-    const step = parkedStep as Pick<AutomationStep, 'parent_step_id' | 'branch' | 'position'>
+    const step = parkedStep as AutomationStep
     return {
+      window: step.step_type === 'wait' ? (step.step_config as WaitStepConfig).window : undefined,
       parentStepId: step.parent_step_id ?? null,
       branch: step.parent_step_id ? (step.branch ?? 'yes') : null,
       startPosition: step.position + 1,
@@ -411,6 +432,8 @@ export async function claimPendingExecution(id: string, now: Date = new Date()):
     .update({ status: 'running', claimed_at: now.toISOString() })
     .eq('id', id)
     .eq('status', 'pending')
+    // Another worker may have deferred this row since the cron query.
+    .lte('run_at', now.toISOString())
     .select('id')
     .maybeSingle()
   return Boolean(data)
@@ -549,7 +572,9 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
     // scope. The cron endpoint will pick it up later.
     if (step.step_type === 'wait') {
       const cfg = step.step_config as WaitStepConfig
-      const waitErr = await parkForWait(step, args, new Date(Date.now() + waitMs(cfg)))
+      const due = new Date(Date.now() + waitMs(cfg))
+      const runAt = nextWaitOpening(due, cfg.window)
+      const waitErr = await parkForWait(step, args, runAt)
       if (waitErr) {
         errorMessage = tErr('scheduleWaitFailed', { message: waitErr.message })
         results.push({
@@ -565,7 +590,7 @@ async function executeStepsFrom(args: ExecuteArgs): Promise<ScopeOutcome> {
         step_id: step.id,
         step_type: step.step_type,
         status: 'success',
-        detail: `waiting ${cfg.amount} ${cfg.unit}`,
+        detail: cfg.window ? `waiting until ${runAt.toISOString()}` : `waiting ${cfg.amount} ${cfg.unit}`,
       })
       return suspend(args, results, errorMessage)
     }
@@ -1356,7 +1381,7 @@ async function setLogError(logId: string | null, errorMessage: string) {
     .eq('id', logId)
 }
 
-async function markPending(id: string, status: 'done' | 'failed' | 'expired') {
+async function markPending(id: string, status: 'done' | 'failed' | 'expired' | 'superseded') {
   await supabaseAdmin()
     .from('automation_pending_executions')
     .update({ status })

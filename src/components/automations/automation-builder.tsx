@@ -82,11 +82,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import type { WaitWindow } from "@/types"
 import {
   LEGACY_CONDITION_TIMEZONE,
   browserTimeZone,
   editConditionConfig,
   listTimeZones,
+  validWaitWindow,
 } from "@/lib/automations/time-of-day"
 
 // ------------------------------------------------------------
@@ -1492,6 +1494,26 @@ function AddButton({ onPick }: { onPick: (t: AddableStep) => void }) {
 type Rule = Record<string, unknown>
 const newReplyRule = () => ({ subject: "reply", scope: "workflow", operator: "exists" })
 
+function TimeZoneField({ timezone, onChange }: { timezone: string; onChange: (zone: string) => void }) {
+  const t = useTranslations("Automations.builder")
+  return (
+    <FieldBlock label={t("config.timezoneLabel")}>
+      <Select value={timezone} onValueChange={(v) => v && onChange(v)}>
+        <SelectTrigger aria-label={t("config.timezoneLabel")} className="w-full bg-muted text-foreground">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className="max-h-72">
+          {listTimeZones(timezone).map((zone) => (
+            <SelectItem key={zone} value={zone}>
+              {zone}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </FieldBlock>
+  )
+}
+
 function ConditionEditor({
   step,
   onChange,
@@ -1588,20 +1610,7 @@ function ConditionRule({cfg, change}: {cfg: Rule; change: (next: Rule) => void})
           onChange={e => set({operand: e.target.value})} className="bg-muted text-foreground" />
       </FieldBlock>}
       {subject === "time_of_day" && (
-        <FieldBlock label={t("config.timezoneLabel")}>
-          <Select value={timezone} onValueChange={(v) => v && set({ timezone: v })}>
-            <SelectTrigger className="w-full bg-muted text-foreground">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              {listTimeZones(timezone).map((zone) => (
-                <SelectItem key={zone} value={zone}>
-                  {zone}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FieldBlock>
+        <TimeZoneField timezone={timezone} onChange={timezone => set({ timezone })} />
       )}
       {(subject === "contact_field" || subject === "message_content") && (
         <FieldBlock label={t("config.valueLabel")}>
@@ -1625,6 +1634,7 @@ function StepEditor({
   onChange: (s: BuilderStep) => void
 }) {
   const t = useTranslations("Automations.builder")
+  const validation = useTranslations("Validation.automations")
   const cfg = step.step_config
   const set = (patch: Record<string, unknown>) =>
     onChange({ ...step, step_config: { ...cfg, ...patch } })
@@ -1805,7 +1815,8 @@ function StepEditor({
           </FieldBlock>
         </>
       )
-    case "wait":
+    case "wait": {
+      const window = cfg.window as WaitWindow | undefined
       return (
         <div className="grid grid-cols-2 gap-2">
           <FieldBlock label={t("config.amountLabel")}>
@@ -1828,8 +1839,40 @@ function StepEditor({
               <option value="days">{t("config.units.days")}</option>
             </select>
           </FieldBlock>
+          <label className="col-span-2 flex items-center gap-2 text-xs">
+            <Switch
+              aria-label={t("config.waitWindow")}
+              checked={!!window}
+              onCheckedChange={enabled => set({
+                window: enabled ? { start: "09:00", end: "19:00", timezone: browserTimeZone() } : undefined,
+              })}
+            />
+            {t("config.waitWindow")}
+          </label>
+          {window && (
+            <>
+              <FieldBlock label={t("config.waitFrom")}>
+                <Input type="time" aria-label={t("config.waitFrom")} value={window.start}
+                  onChange={e => set({ window: { ...window, start: e.target.value } })} />
+              </FieldBlock>
+              <FieldBlock label={t("config.waitUntil")}>
+                <Input type="time" aria-label={t("config.waitUntil")} value={window.end}
+                  onChange={e => set({ window: { ...window, end: e.target.value } })} />
+              </FieldBlock>
+              <div className="col-span-2">
+                <TimeZoneField timezone={window.timezone}
+                  onChange={timezone => set({ window: { ...window, timezone } })} />
+                {!validWaitWindow(window) && (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {validation("waitWindowInvalid")}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )
+    }
     case "condition":
       return <ConditionEditor step={step} onChange={onChange} />
     case "send_webhook":
@@ -1901,10 +1944,12 @@ function previewFor(
         unit === "minutes" || unit === "hours" || unit === "days"
           ? t(`preview.units.${unit}`)
           : unit
-      return t("preview.wait", {
+      const delay = t("preview.wait", {
         amount: String(step.step_config.amount ?? "?"),
         unit: unitLabel,
       })
+      const window = step.step_config.window as WaitWindow | undefined
+      return window ? `${delay} · ${window.start}–${window.end} ${window.timezone}` : delay
     }
     case "condition": {
       const cfg = step.step_config

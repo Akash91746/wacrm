@@ -2,7 +2,7 @@ import { MAX_RULES, readableContactFields, replyOperators, replyScopes, replyTyp
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { getT } from '@/lib/i18n/translate'
-import { isValidTimeZone } from './time-of-day'
+import { isValidTimeZone, validWaitWindow } from './time-of-day'
 
 const t = getT('Validation.automations')
 
@@ -137,6 +137,9 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
       }
       break
     case 'wait':
+      if (c.window !== undefined && !validWaitWindow(c.window)) {
+        issues.push({ path: `${path}.window`, message: t('waitWindowInvalid') })
+      }
       if (typeof c.amount !== 'number' || !Number.isFinite(c.amount) || c.amount <= 0) {
         issues.push({ path: `${path}.amount`, message: t('waitAmountInvalid') })
       }
