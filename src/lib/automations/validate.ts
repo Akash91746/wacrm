@@ -1,4 +1,4 @@
-import { MAX_RULES, readableContactFields, replyOperators, replyScopes, replyTypes, needsReplyValue } from './condition-options'
+import { MAX_RULES, windowChecks, readableContactFields, replyOperators, replyScopes, replyTypes, needsReplyValue } from './condition-options'
 import type { AutomationTriggerType } from '@/types'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { getT } from '@/lib/i18n/translate'
@@ -165,6 +165,15 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
             validateOne({ step_type: 'condition', step_config: rule }, rulePath, issues)
           }
         })
+        break
+      }
+      if (c.subject === 'whatsapp_window') {
+        if (!windowChecks.some(check => check === c.operand)) {
+          issues.push({ path: `${path}.operand`, message: t('conditionOperandRequired') })
+        } else if (c.operand === 'windowExpiring' &&
+            (typeof c.value !== 'number' || !Number.isInteger(c.value) || c.value < 1 || c.value > 24)) {
+          issues.push({ path: `${path}.value`, message: t('windowHoursInvalid') })
+        }
         break
       }
       if (c.subject === 'reply') {

@@ -1,3 +1,4 @@
+import { replyWindowRemaining } from '@/lib/whatsapp/reply-window';
 import type { ConditionStepConfig } from '@/types';
 import type { AutomationContext } from './engine';
 import { supabaseAdmin } from './admin-client';
@@ -61,6 +62,23 @@ export function replyEvaluator(
       .throwOnError();
     return data;
   }
+  async function readWindow() {
+    if (!contactId) throw Error('A contact is required to check the WhatsApp window');
+    const { data, error } = await supabaseAdmin()
+      .from('conversations')
+      .select('last_inbound_at')
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
+      .order('last_inbound_at', { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    const lastInbound = data?.last_inbound_at ?? null;
+    return {
+      neverMessaged: lastInbound === null,
+      remaining: replyWindowRemaining(lastInbound, Date.now()),
+    };
+  }
   async function workflowReply() {
     if (!contactId) throw Error('A contact is required to check replies');
     if (!context.workflow_sent_ids?.length) return null;
@@ -74,10 +92,21 @@ export function replyEvaluator(
       .throwOnError();
     return data as (Reply & { has_reply: boolean }) | null;
   }
+  let windowState: ReturnType<typeof readWindow> | undefined;
   let workflow: ReturnType<typeof workflowReply> | undefined;
   let inbound: ReturnType<typeof lastMessage> | undefined;
   let outbound: ReturnType<typeof lastMessage> | undefined;
   return async (cfg: ConditionStepConfig) => {
+    if (cfg.subject === 'whatsapp_window') {
+      const { remaining, neverMessaged } = await (windowState ??= readWindow());
+      switch (cfg.operand) {
+        case 'windowOpen': return remaining > 0;
+        case 'windowClosed': return remaining === 0;
+        case 'neverMessaged': return neverMessaged;
+        case 'windowExpiring': return remaining > 0 && remaining <= Number(cfg.value) * 3_600_000;
+        default: throw Error('Unknown WhatsApp reply window check');
+      }
+    }
     if (cfg.scope === 'workflow') {
       const result = await (workflow ??= workflowReply());
       // Without a successful send there is no unanswered message either.

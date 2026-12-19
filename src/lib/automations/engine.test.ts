@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
     owned: null as { id: string } | null,
     ownedCustomField: null as { id: string } | null,
     /** Row the account-scoped `conversations` lookup resolves. */
-    ownedConversation: null as { id: string } | null,
+    ownedConversation: null as { id: string; last_inbound_at?: string | null } | null,
     automations: [] as Record<string, unknown>[],
     steps: [] as Record<string, unknown>[],
     fromCalls: [] as string[],
@@ -1317,6 +1317,37 @@ describe("wait_for_reply", () => {
   });
 
   describe("condition values", () => {
+    it.each([
+      ["windowOpen", 24 * 3600 - 1, "yes"],
+      ["windowOpen", 24 * 3600, "no"],
+      ["windowClosed", 24 * 3600, "yes"],
+      ["windowClosed", null, "yes"],
+      ["neverMessaged", null, "yes"],
+      ["neverMessaged", 25 * 3600, "no"],
+      ["windowExpiring", 22 * 3600, "yes"],
+      ["windowExpiring", 22 * 3600 - 1, "no"],
+      ["windowExpiring", 24 * 3600, "no"],
+      ["windowExpiring", null, "no"],
+    ] as const)("checks %s at age %s seconds", async (operand, age, expected) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        h.state.ownedConversation = {
+          id: "conv1",
+          last_inbound_at: age === null ? null : new Date(Date.now() - age * 1000).toISOString(),
+        };
+        const rule = { subject: "whatsapp_window", operand, value: 2 };
+        h.state.steps = [
+          step("cond", "condition", 0, { subject: "group", match: "all", rules: [rule, contains("hi")] }),
+          step("yes1", "send_message", 0, say("yes"), { id: "cond", branch: "yes" }),
+          step("no1", "send_message", 0, say("no"), { id: "cond", branch: "no" }),
+        ];
+        await trigger("hi");
+        expect(sentTexts()).toEqual([expected]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("treats an empty message_content value as no match", async () => {
       h.state.steps = [
         step("cond", "condition", 0, contains("")),

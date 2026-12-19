@@ -11,6 +11,12 @@ Choose **Automations → Add step → Condition (If/Else)**. Use **Add condition
 
 For deal triggers, the default deal source uses the triggering deal at the time of the event. Choose current deals to recheck after a delay. Separate pipeline rules can match different deals.
 
+## Check the WhatsApp reply window
+
+Choose **WhatsApp reply window → Window is open** immediately before sending a free-form message. Put the free-form message in **Yes** and an approved template in **No**. Place this check after any timed **Wait** so it uses the latest customer activity.
+
+The window closes exactly 24 hours after the last incoming WhatsApp message. **Window is closed** includes contacts who have never messaged. Choose **Customer has never messaged** to identify those contacts separately. **Window expires within** accepts 1–24 whole hours and matches only open windows with that much time or less remaining.
+
 ## Follow up after silence
 
 Send a WhatsApp message, add a timed **Wait**, then choose **WhatsApp reply → No reply**. Put the reminder in **Yes**. Use **Replied** to route leads who responded.

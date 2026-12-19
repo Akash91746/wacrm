@@ -229,6 +229,15 @@ describe("validateStepsForActivation", () => {
   const condition = (step_config: Record<string, unknown>) =>
     validateStepsForActivation([{ step_type: "condition", step_config }]).map((i) => i.path);
 
+  it("checks WhatsApp window choices and the expiry threshold", () => {
+    const rule = { subject: "whatsapp_window", operand: "windowExpiring" };
+    expect(condition({ ...rule, operand: "invalid" })).toEqual(["steps[0].operand"]);
+    for (const value of [undefined, 0, -1, 1.5, 25, "2"]) {
+      expect(condition({ ...rule, value })).toEqual(["steps[0].value"]);
+    }
+    for (const value of [1, 24]) expect(condition({ ...rule, value })).toEqual([]);
+  });
+
   it("requires a value, not an operand, for message_content", () => {
     expect(condition({ subject: "message_content", operand: "contains", value: "" })).toEqual([
       "steps[0].value",

@@ -1,5 +1,6 @@
 export const MAX_RULES = 10;
 export const contactFields = ['name', 'email', 'phone', 'company'];
+export const windowChecks = ['windowOpen', 'windowClosed', 'windowExpiring', 'neverMessaged'] as const;
 export const replyScopes = ['workflow', 'after_send', 'latest', 'captured'] as const;
 export const replyOperators = [
   'exists',

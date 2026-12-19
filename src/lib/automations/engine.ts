@@ -1232,7 +1232,7 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
 
 async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): Promise<boolean> {
   const reply = replyEvaluator(args.automation.account_id, args.contactId, args.context)
-  if (['group', 'reply', 'deal'].includes(cfg.subject)) {
+  if (['group', 'reply', 'whatsapp_window', 'deal'].includes(cfg.subject)) {
     const issues = validateStepsForActivation([{ step_type: 'condition', step_config: { ...cfg } }])
     if (issues.length) throw Error(issues[0].message)
   }
@@ -1247,6 +1247,7 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
 async function evaluateRule(cfg: ConditionStepConfig, args: ExecuteArgs, reply: ReturnType<typeof replyEvaluator>): Promise<boolean> {
   const db = supabaseAdmin()
   switch (cfg.subject) {
+    case 'whatsapp_window':
     case 'reply': return reply(cfg)
     case 'deal': {
       const source = cfg.current_deals ? undefined : args.context.source

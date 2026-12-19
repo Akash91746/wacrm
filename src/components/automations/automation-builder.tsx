@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { MAX_RULES, contactFields, replyScopes, replyOperators, replyTypes, needsReplyValue } from "@/lib/automations/condition-options"
+import { MAX_RULES, contactFields, windowChecks, replyScopes, replyOperators, replyTypes, needsReplyValue } from "@/lib/automations/condition-options"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
@@ -1572,11 +1572,17 @@ function ConditionRule({cfg, change}: {cfg: Rule; change: (next: Rule) => void})
         <select
           value={subject}
           aria-label={t("config.subjectLabel")}
-          onChange={e => change(e.target.value === "reply" ? newReplyRule() : {subject: e.target.value})}
+          onChange={e => {
+            const subject = e.target.value
+            if (subject === "reply") change(newReplyRule())
+            else if (subject === "whatsapp_window") change({ subject, operand: "windowOpen" })
+            else change({ subject })
+          }}
           className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground"
         >
           <option value="deal">{label("deal")}</option>
           <option value="reply">{label("reply")}</option>
+          <option value="whatsapp_window">{label("whatsappWindow")}</option>
           <option value="tag_presence">{t("config.subjects.tag_presence")}</option>
           <option value="contact_field">{t("config.subjects.contact_field")}</option>
           <option value="message_content">{t("config.subjects.message_content")}</option>
@@ -1592,6 +1598,17 @@ function ConditionRule({cfg, change}: {cfg: Rule; change: (next: Rule) => void})
           </select>
         </FieldBlock>
         <DealFilters kind="condition" cfg={cfg} set={set} />
+      </>}
+      {subject === "whatsapp_window" && <>
+        {picker(t("config.matchType"), "operand", windowChecks)}
+        {cfg.operand === "windowExpiring" && (
+          <FieldBlock label={label("windowHours")}>
+            <Input type="number" min={1} max={24} step={1} aria-label={label("windowHours")}
+              value={String(cfg.value ?? "")}
+              onChange={e => set({ value: e.target.value === "" ? "" : Number(e.target.value) })} />
+          </FieldBlock>
+        )}
+        <p className="mb-2 text-xs text-muted-foreground">{label("windowHint")}</p>
       </>}
       {subject === "reply" && <>
         {cfg.scope !== "workflow" && picker(label("source"), "scope", replyScopes)}
@@ -1959,6 +1976,12 @@ function previewFor(
           const pipeline = resources.pipelines.find(p => p.id === rule.pipeline_id)
           const stage = resources.stages.find(s => s.id === rule.stage_id)
           return [rule.negate ? "No matching deal" : t("config.conditions.deal"), pipeline?.name, stage?.name, rule.status].filter(Boolean).join(" · ")
+        }
+        if (rule.subject === "whatsapp_window" && windowChecks.some(check => check === rule.operand)) {
+          const status = rule.operand === "windowExpiring"
+            ? t("config.conditions.windowSummary", { hours: String(rule.value || "?") })
+            : t(`config.conditions.${rule.operand}`)
+          return `WhatsApp · ${status}`
         }
         if (rule.subject === "reply" && replyOperators.some(op => op === rule.operator)) {
           return [rule.scope === "workflow" ? t("config.conditions.workflow") : t("config.conditions.reply"), t(`config.conditions.${rule.operator}`), rule.value].filter(Boolean).join(" · ")

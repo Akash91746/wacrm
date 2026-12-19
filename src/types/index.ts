@@ -628,6 +628,7 @@ export interface WaitStepConfig {
 export type ConditionSubject =
   | 'group'
   | 'reply'
+  | 'whatsapp_window'
   | 'deal'
   | 'contact_field'
   | 'tag_presence'
