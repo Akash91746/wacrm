@@ -14,6 +14,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { Message } from "@/types";
 import { downloadMediaMessage } from "@/lib/media/download";
+import { basenameFromUrl } from "@/lib/media/filename";
 import { shouldDownloadDocumentClick } from "@/lib/media/document-click";
 import { useMediaBlobUrl } from "@/hooks/use-media-blob-url";
 
@@ -254,6 +255,10 @@ export function MediaDocumentBubble({
   t: Translator;
 }) {
   const { downloading, download } = useMediaDownload(message, t);
+  // Template content_text is the body rendered below the attachment.
+  const label = message.content_type === "template"
+    ? basenameFromUrl(message.media_url ?? "")
+    : message.content_text;
 
   return (
     <div className="flex items-center gap-2">
@@ -270,7 +275,7 @@ export function MediaDocumentBubble({
         className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm hover:bg-muted"
       >
         <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
-        <span className="truncate">{message.content_text || t("document")}</span>
+        <span className="truncate">{label || t("document")}</span>
       </a>
       <MediaActionButton
         icon={Download}
